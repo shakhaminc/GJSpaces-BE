@@ -76,6 +76,12 @@ On server startup, the database automatically initializes the default roles and 
 | `PUT` | `/forms/fields/{field_id}` | Super Admin | Update field properties (name, type, options, etc.) |
 | `DELETE` | `/forms/fields/{field_id}` | Super Admin | Soft delete a field |
 | `PUT` | `/forms/{form_id}/reorder-fields` | Super Admin | Bulk reorder fields in a form |
+| `GET` | `/crm/submissions/check-duplicate` | Super Admin, Manager, Employee | Check if a phone number already exists in CRM |
+| `POST` | `/crm/submissions` | Super Admin, Manager, Employee | Submit form data into CRM (or override/add_new on duplicate phone) |
+| `GET` | `/crm/submissions` | Super Admin, Manager, Employee | List CRM submissions (Employees see own created or assigned only) |
+| `GET` | `/crm/submissions/{submission_id}` | Super Admin, Manager, Employee | Get full submission details (Employees: own/assigned only) |
+| `PUT` | `/crm/submissions/{submission_id}` | Super Admin, Manager, Employee | Edit submitted form values (Employees: own/assigned only) |
+| `DELETE` | `/crm/submissions/{submission_id}` | Super Admin | Soft delete a CRM submission |
 
 ---
 
@@ -1193,3 +1199,88 @@ Bulk updates the display order of fields in a form.
   ]
 }
 ```
+
+---
+
+## 3.7 CRM Form Submissions (`/crm/submissions`)
+
+Allows Employees, Managers, and Super Admins to submit dynamic forms into the CRM, detect and resolve duplicate phone numbers (`override` vs `add_new`), and view or edit submitted data.
+
+### Role Visibility & Editing Rules
+- **Employee:** Sees and edits **only** submissions they created (`submitted_by`) or are assigned to (`assigned_to`), across all form types.
+- **Manager & Super Admin:** Can view and edit all submissions. Only **Super Admin** can soft-delete submissions.
+
+---
+
+### `GET /crm/submissions/check-duplicate`
+Pre-flight check to see if a phone number already exists in CRM.
+
+- **Access:** `Super Admin`, `Manager`, `Employee`
+- **Query Params:** `phone` (string, required, min 7 chars), `form_id` (UUID, optional)
+
+---
+
+### `POST /crm/submissions`
+Validates and saves a dynamic form submission into the database.
+
+- **Access:** `Super Admin`, `Manager`, `Employee`
+- **Request Body:**
+  - `form_id` (UUID, required)
+  - `values` (object mapping `field_id` UUID → answer value, required)
+  - `duplicate_action` (string, optional: `"check"` [default], `"override"`, `"add_new"`)
+  - `override_submission_id` (UUID, optional target when `duplicate_action="override"`)
+
+**Response `409 Conflict` (Duplicate Phone Detected when `duplicate_action="check"`):**
+```json
+{
+  "is_duplicate": true,
+  "normalized_phone": "9876543210",
+  "message": "Duplicate phone number detected. Choose 'override' to update existing data or 'add_new' to create a new record.",
+  "prompt_options": ["override", "add_new"],
+  "matches": [
+    {
+      "submission_id": "a1b2c3d4-...",
+      "form_id": "5521e888-...",
+      "form_title": "Lead Format",
+      "primary_name": "Amit Verma",
+      "primary_contact": "9876543210",
+      "submitted_by_name": "Rahul Talwalkar",
+      "assigned_to_name": "Rahul Talwalkar",
+      "can_override": true,
+      "created_at": "2026-11-26T05:30:00Z",
+      "updated_at": "2026-11-26T05:30:00Z"
+    }
+  ]
+}
+```
+- **Response `201 Created`**: Created new submission (`action_taken: "created"`).
+- **Response `200 OK`**: Overrode existing submission (`action_taken: "overridden"`).
+
+---
+
+### `GET /crm/submissions`
+Retrieves paginated CRM submissions scoped by user role.
+
+- **Access:** `Super Admin`, `Manager`, `Employee`
+- **Query Params:** `form_id` (UUID, optional), `search` (string, optional), `page` (default `1`), `limit` (default `20`, max `100`).
+
+---
+
+### `GET /crm/submissions/{submission_id}`
+Retrieves full submission details including ordered field values.
+
+- **Access:** `Super Admin`, `Manager`, `Employee` (owner/assignee only)
+
+---
+
+### `PUT /crm/submissions/{submission_id}`
+Edits submitted field values on an existing submission.
+
+- **Access:** `Super Admin`, `Manager`, `Employee` (owner/assignee only)
+
+---
+
+### `DELETE /crm/submissions/{submission_id}`
+Soft deletes a CRM submission.
+
+- **Access:** `Super Admin` only
