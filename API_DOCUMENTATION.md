@@ -82,6 +82,16 @@ On server startup, the database automatically initializes the default roles and 
 | `GET` | `/crm/submissions/{submission_id}` | Super Admin, Manager, Employee | Get full submission details (Employees: own/assigned only) |
 | `PUT` | `/crm/submissions/{submission_id}` | Super Admin, Manager, Employee | Edit submitted form values (Employees: own/assigned only) |
 | `DELETE` | `/crm/submissions/{submission_id}` | Super Admin | Soft delete a CRM submission |
+| `POST` | `/raw-leads/import` | Super Admin, Manager | Import raw leads CSV into a `pending_review` batch |
+| `GET` | `/raw-leads/batches` | Super Admin, Manager | List CSV import batches |
+| `GET` | `/raw-leads/batches/{batch_id}/review` | Super Admin, Manager | Review proposed assignments & leads in a batch |
+| `PATCH` | `/raw-leads/batches/{batch_id}/assignments` | Super Admin, Manager | Modify batch assignments during review |
+| `POST` | `/raw-leads/batches/{batch_id}/confirm` | Super Admin, Manager | Confirm batch assignments & release to Employees |
+| `PATCH` | `/raw-leads/assign` | Super Admin, Manager | Bulk assign or reassign raw leads |
+| `GET` | `/raw-leads` | Super Admin, Manager, Employee | List raw leads (Employees: confirmed assigned leads only) |
+| `GET` | `/raw-leads/{lead_id}` | Super Admin, Manager, Employee | Get raw lead details (Employees: confirmed assigned only) |
+| `PATCH` | `/raw-leads/{lead_id}/status` | Super Admin, Manager, Employee | Update calling status and remarks |
+| `DELETE` | `/raw-leads/{lead_id}` | Super Admin | Soft delete a raw lead |
 
 ---
 
@@ -1283,4 +1293,85 @@ Edits submitted field values on an existing submission.
 ### `DELETE /crm/submissions/{submission_id}`
 Soft deletes a CRM submission.
 
+- **Access:** `Super Admin` only
+
+---
+
+## 3.8 Raw Leads CSV Import & Assignment (`/raw-leads`)
+
+Allows **Super Admins** and **Managers** to import raw leads from `.csv` files, review and adjust employee assignments while the batch is in `pending_review`, and confirm the batch so assigned Employees can start calling.
+
+### Workflow
+1. **`POST /raw-leads/import`** — Upload CSV (`multipart/form-data`). Creates a batch with `assignment_status: "pending_review"`. Employees **cannot** see these leads yet.
+2. **`GET /raw-leads/batches/{batch_id}/review`** — Inspect per-employee assignment counts and paginated leads in the batch.
+3. **`PATCH /raw-leads/batches/{batch_id}/assignments`** — Adjust individual lead assignments, transfer leads from one employee to another, or re-distribute round-robin.
+4. **`POST /raw-leads/batches/{batch_id}/confirm`** — Marks the batch as `confirmed` and releases assigned leads to Employees in `GET /raw-leads`.
+
+---
+
+### `POST /raw-leads/import`
+- **Access:** `Super Admin`, `Manager`
+- **Content-Type:** `multipart/form-data`
+- **Form Fields:**
+  - `file` (required `.csv` or `.xlsx` file, e.g. `NAME,ADDRESS,MOBILE NO`)
+  - `source_label` (optional string)
+  - `assignment_mode` (`round_robin` [default, auto-assigns across active Employees], `single`, `unassigned`)
+  - `assigned_to` (Employee UUID, required if `assignment_mode="single"`)
+  - `employee_ids` (optional list or comma-separated Employee UUIDs for `round_robin`; defaults to all active Employees)
+  - `duplicate_policy` (`skip` [default] or `allow`)
+
+---
+
+### `GET /raw-leads/batches`
+Lists uploaded CSV batches (optional query param: `assignment_status=pending_review|confirmed`).
+- **Access:** `Super Admin`, `Manager`
+
+---
+
+### `GET /raw-leads/batches/{batch_id}/review`
+Returns per-employee assignment counts (`assignment_breakdown`), `unassigned_count`, and paginated `items[]` for review.
+- **Access:** `Super Admin`, `Manager`
+- **Query Params:** `assigned_to`, `unassigned`, `search`, `page`, `limit`
+
+---
+
+### `PATCH /raw-leads/batches/{batch_id}/assignments`
+Modifies lead assignments in a batch using `overrides`, `transfer_from_employee_id`/`transfer_to_employee_id`, or `recalculate_mode` (`round_robin`, `single`, `unassigned`).
+- **Access:** `Super Admin`, `Manager`
+
+---
+
+### `POST /raw-leads/batches/{batch_id}/confirm`
+Confirms batch assignments (accepts optional final `overrides[]`) and releases leads to Employees.
+- **Access:** `Super Admin`, `Manager`
+
+---
+
+### `PATCH /raw-leads/assign`
+Bulk assigns or reassigns specific `lead_ids` or leads in a `batch_id`.
+- **Access:** `Super Admin`, `Manager`
+
+---
+
+### `GET /raw-leads`
+Lists raw leads. Employees see **only** leads assigned to them from **confirmed** batches; Managers and Super Admins see all.
+- **Access:** `Super Admin`, `Manager`, `Employee`
+- **Query Params:** `batch_id`, `assigned_to`, `unassigned`, `status`, `assignment_status`, `search`, `page`, `limit`
+
+---
+
+### `GET /raw-leads/{lead_id}`
+Retrieves a single raw lead (`Employee`: own confirmed assigned leads only).
+- **Access:** `Super Admin`, `Manager`, `Employee`
+
+---
+
+### `PATCH /raw-leads/{lead_id}/status`
+Updates calling `status` (`new`, `called`, `interested`, `not_interested`, `no_answer`, `converted`) and `remarks`.
+- **Access:** `Super Admin`, `Manager`, `Employee` (own confirmed assigned leads only)
+
+---
+
+### `DELETE /raw-leads/{lead_id}`
+Soft deletes a raw lead.
 - **Access:** `Super Admin` only

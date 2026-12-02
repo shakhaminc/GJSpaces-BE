@@ -1,6 +1,9 @@
 from contextlib import asynccontextmanager
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, status
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.api import api_router
 from app.core.config import settings
@@ -47,6 +50,30 @@ app.add_middleware(
 
 # Register API Router directly (no api/v1 prefix)
 app.include_router(api_router)
+
+
+def _sanitize_validation_errors(obj):
+    if isinstance(obj, bytes):
+        try:
+            decoded = obj.decode("utf-8")
+            return decoded if len(decoded) <= 200 else f"{decoded[:200]}..."
+        except UnicodeDecodeError:
+            return f"<binary data ({len(obj)} bytes)>"
+    if isinstance(obj, list):
+        return [_sanitize_validation_errors(item) for item in obj]
+    if isinstance(obj, dict):
+        return {k: _sanitize_validation_errors(v) for k, v in obj.items()}
+    return obj
+
+
+@app.exception_handler(RequestValidationError)
+async def safe_validation_exception_handler(request: Request, exc: RequestValidationError):
+    """Prevents 500 UnicodeDecodeError when binary multipart payloads hit JSON endpoints."""
+    sanitized = _sanitize_validation_errors(exc.errors())
+    return JSONResponse(
+        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        content={"detail": jsonable_encoder(sanitized)},
+    )
 
 
 @app.get("/", tags=["Health"])

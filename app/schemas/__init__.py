@@ -31,6 +31,24 @@ from app.schemas.lead_config import (
     LeadConfigItemResponse,
     LeadConfigItemUpdate,
 )
+from app.schemas.raw_lead import (
+    AssignmentModeEnum,
+    BatchAssignmentStatusEnum,
+    DuplicatePolicyEnum,
+    EmployeeAssignmentCount,
+    RawLeadAssignmentOverride,
+    RawLeadBatchAssignmentsUpdateRequest,
+    RawLeadBatchConfirmRequest,
+    RawLeadBatchResponse,
+    RawLeadBatchReviewResponse,
+    RawLeadBulkAssignRequest,
+    RawLeadImportResponse,
+    RawLeadListResponse,
+    RawLeadResponse,
+    RawLeadRowIssue,
+    RawLeadStatusEnum,
+    RawLeadStatusUpdateRequest,
+)
 from app.schemas.submission import (
     DuplicateActionEnum,
     DuplicateCheckResponse,
