@@ -1240,6 +1240,18 @@ Validates and saves a dynamic form submission into the database.
   - `duplicate_action` (string, optional: `"check"` [default], `"override"`, `"add_new"`)
   - `override_submission_id` (UUID, optional target when `duplicate_action="override"`)
 
+**Sample Request Body:**
+```json
+{
+  "form_id": "5521e888-269f-49dd-a532-f00415468cb9",
+  "values": {
+    "b036ad34-153b-47e7-ab3d-293e931184f7": "Amit Sharma",
+    "c5acfe1a-67c0-4854-b65a-774e3f15441c": "9876543210"
+  },
+  "duplicate_action": "check"
+}
+```
+
 **Response `409 Conflict` (Duplicate Phone Detected when `duplicate_action="check"`):**
 ```json
 {
@@ -1288,6 +1300,15 @@ Edits submitted field values on an existing submission.
 
 - **Access:** `Super Admin`, `Manager`, `Employee` (owner/assignee only)
 
+**Sample Request Body:**
+```json
+{
+  "values": {
+    "b036ad34-153b-47e7-ab3d-293e931184f7": "Amit R. Sharma"
+  }
+}
+```
+
 ---
 
 ### `DELETE /crm/submissions/{submission_id}`
@@ -1297,12 +1318,12 @@ Soft deletes a CRM submission.
 
 ---
 
-## 3.8 Raw Leads CSV Import & Assignment (`/raw-leads`)
+## 3.8 Raw Leads CSV / Excel Import & Assignment (`/raw-leads`)
 
-Allows **Super Admins** and **Managers** to import raw leads from `.csv` files, review and adjust employee assignments while the batch is in `pending_review`, and confirm the batch so assigned Employees can start calling.
+Allows **Super Admins** and **Managers** to import raw leads from `.csv` or `.xlsx` files (automatically distributed `round_robin` by default), review and adjust employee assignments while the batch is in `pending_review`, and confirm the batch so assigned Employees can start calling.
 
 ### Workflow
-1. **`POST /raw-leads/import`** — Upload CSV (`multipart/form-data`). Creates a batch with `assignment_status: "pending_review"`. Employees **cannot** see these leads yet.
+1. **`POST /raw-leads/import`** — Upload `.csv` or `.xlsx` (`multipart/form-data`). Creates a batch with `assignment_status: "pending_review"`. Employees **cannot** see these leads yet.
 2. **`GET /raw-leads/batches/{batch_id}/review`** — Inspect per-employee assignment counts and paginated leads in the batch.
 3. **`PATCH /raw-leads/batches/{batch_id}/assignments`** — Adjust individual lead assignments, transfer leads from one employee to another, or re-distribute round-robin.
 4. **`POST /raw-leads/batches/{batch_id}/confirm`** — Marks the batch as `confirmed` and releases assigned leads to Employees in `GET /raw-leads`.
@@ -1339,17 +1360,41 @@ Returns per-employee assignment counts (`assignment_breakdown`), `unassigned_cou
 Modifies lead assignments in a batch using `overrides`, `transfer_from_employee_id`/`transfer_to_employee_id`, or `recalculate_mode` (`round_robin`, `single`, `unassigned`).
 - **Access:** `Super Admin`, `Manager`
 
+**Sample Request Body:**
+```json
+{
+  "overrides": [
+    { "lead_id": "uuid-1", "assigned_to": "emp-uuid-2" },
+    { "lead_id": "uuid-2", "assigned_to": null }
+  ]
+}
+```
+
 ---
 
 ### `POST /raw-leads/batches/{batch_id}/confirm`
-Confirms batch assignments (accepts optional final `overrides[]`) and releases leads to Employees.
+Confirms batch assignments (empty body, `{}` JSON, or optional final `overrides[]`) and releases leads to Employees.
 - **Access:** `Super Admin`, `Manager`
+
+**Sample Request Body (`application/json`, optional):**
+```json
+{}
+```
 
 ---
 
 ### `PATCH /raw-leads/assign`
 Bulk assigns or reassigns specific `lead_ids` or leads in a `batch_id`.
 - **Access:** `Super Admin`, `Manager`
+
+**Sample Request Body:**
+```json
+{
+  "lead_ids": ["uuid-1", "uuid-2"],
+  "assignment_mode": "single",
+  "assigned_to": "emp-uuid-1"
+}
+```
 
 ---
 
@@ -1369,6 +1414,14 @@ Retrieves a single raw lead (`Employee`: own confirmed assigned leads only).
 ### `PATCH /raw-leads/{lead_id}/status`
 Updates calling `status` (`new`, `called`, `interested`, `not_interested`, `no_answer`, `converted`) and `remarks`.
 - **Access:** `Super Admin`, `Manager`, `Employee` (own confirmed assigned leads only)
+
+**Sample Request Body:**
+```json
+{
+  "status": "interested",
+  "remarks": "Spoke with client, requested site visit."
+}
+```
 
 ---
 
