@@ -91,6 +91,7 @@ async def submit_crm_form(
 )
 async def get_crm_submissions(
     form_id: Optional[uuid.UUID] = Query(None, description="Filter by form UUID"),
+    form_type: Optional[str] = Query(None, description="Filter by form_type (e.g. lead_form, loan_form, project_form)"),
     search: Optional[str] = Query(None, description="Search across primary name, phone, and field values"),
     page: int = Query(1, ge=1, description="Page number"),
     limit: int = Query(20, ge=1, le=100, description="Page size"),
@@ -106,6 +107,7 @@ async def get_crm_submissions(
         db=db,
         current_user=current_user,
         form_id=form_id,
+        form_type=form_type,
         search=search,
         page=page,
         limit=limit,

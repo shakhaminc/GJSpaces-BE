@@ -8,9 +8,10 @@ from sqlalchemy import exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.models.form import Form, FormField
+from app.models.form import Form, FormField, FormType
 from app.models.submission import FormSubmission, FormSubmissionValue
 from app.models.user import User
+from app.schemas.form import normalize_form_type_key
 from app.schemas.submission import (
     DuplicateActionEnum,
     DuplicateCheckResponse,
@@ -286,6 +287,7 @@ def serialize_submission_summary(sub: FormSubmission) -> SubmissionSummaryRespon
         id=sub.id,
         form_id=sub.form_id,
         form_title=sub.form.form_title if sub.form else "Unknown Form",
+        form_type=sub.form.form_type if sub.form else None,
         primary_name=sub.primary_name,
         primary_contact=sub.primary_contact,
         submitted_by=_serialize_user_summary(sub.submitter),
@@ -443,6 +445,7 @@ async def _load_submission_for_response(db: AsyncSession, submission_id: uuid.UU
         .where((FormSubmission.id == submission_id) & (FormSubmission.is_deleted == False))
         .options(
             selectinload(FormSubmission.form).selectinload(Form.fields),
+            selectinload(FormSubmission.form).selectinload(Form.form_type_obj),
             selectinload(FormSubmission.submitter),
             selectinload(FormSubmission.assignee),
             selectinload(FormSubmission.values).selectinload(FormSubmissionValue.field),
@@ -480,7 +483,7 @@ async def find_duplicate_submissions_by_phone(
         select(FormSubmission)
         .where((FormSubmission.normalized_contact == norm) & (FormSubmission.is_deleted == False))
         .options(
-            selectinload(FormSubmission.form),
+            selectinload(FormSubmission.form).selectinload(Form.form_type_obj),
             selectinload(FormSubmission.submitter),
             selectinload(FormSubmission.assignee),
         )
@@ -688,6 +691,7 @@ async def list_submissions(
     db: AsyncSession,
     current_user: User,
     form_id: Optional[uuid.UUID] = None,
+    form_type: Optional[str] = None,
     search: Optional[str] = None,
     page: int = 1,
     limit: int = 20,
@@ -705,6 +709,18 @@ async def list_submissions(
 
     if form_id is not None:
         base_filters.append(FormSubmission.form_id == form_id)
+    if form_type is not None and form_type.strip():
+        try:
+            ft_key = normalize_form_type_key(form_type)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+        base_filters.append(
+            exists(
+                select(Form.id)
+                .join(FormType, Form.form_type_id == FormType.id)
+                .where((Form.id == FormSubmission.form_id) & (FormType.form_type == ft_key))
+            )
+        )
 
     if search and search.strip():
         term = f"%{search.strip()}%"
@@ -731,7 +747,7 @@ async def list_submissions(
         select(FormSubmission)
         .where(*base_filters)
         .options(
-            selectinload(FormSubmission.form),
+            selectinload(FormSubmission.form).selectinload(Form.form_type_obj),
             selectinload(FormSubmission.submitter),
             selectinload(FormSubmission.assignee),
         )

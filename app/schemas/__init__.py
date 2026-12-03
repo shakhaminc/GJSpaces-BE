@@ -35,6 +35,10 @@ from app.schemas.form import (
     FormFieldResponse,
     FormFieldUpdate,
     FormResponse,
+    FormTypeCreate,
+    FormTypeEnum,
+    FormTypeResponse,
+    FormTypeUpdate,
     FormUpdate,
 )
 from app.schemas.lead_config import (

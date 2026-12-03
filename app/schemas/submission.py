@@ -91,6 +91,7 @@ class SubmissionSummaryResponse(BaseModel):
     id: uuid.UUID
     form_id: uuid.UUID
     form_title: str
+    form_type: Optional[str] = None
     primary_name: Optional[str] = None
     primary_contact: Optional[str] = None
     submitted_by: SubmissionUserSummary

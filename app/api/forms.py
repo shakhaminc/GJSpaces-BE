@@ -14,22 +14,81 @@ from app.schemas.form import (
     FormFieldResponse,
     FormFieldUpdate,
     FormResponse,
+    FormTypeCreate,
+    FormTypeResponse,
+    FormTypeUpdate,
     FormUpdate,
 )
 from app.schemas.user import RoleNameEnum
 from app.services.form_service import (
     add_field_to_form,
     create_form,
+    create_form_type,
     delete_field,
     delete_form,
+    delete_form_type,
     get_form_by_id,
+    list_form_types,
     list_forms,
     reorder_fields,
     update_field,
     update_form,
+    update_form_type,
 )
 
 router = APIRouter(prefix="/forms", tags=["Configurable Forms"])
+
+
+# ==============================================================================
+# Form Type Operations (must precede /{form_id} routes)
+# ==============================================================================
+
+@router.get("/types", response_model=List[FormTypeResponse])
+async def get_all_form_types(
+    is_active: Optional[bool] = Query(None, description="Filter by active status"),
+    current_user: User = Depends(require_roles([RoleNameEnum.SUPER_ADMIN, RoleNameEnum.MANAGER, RoleNameEnum.EMPLOYEE])),
+    db: AsyncSession = Depends(get_db),
+):
+    """Lists all non-deleted form types (5 core enum types + any custom types)."""
+    items = await list_form_types(db, is_active=is_active)
+    return [FormTypeResponse.model_validate(ft) for ft in items]
+
+
+@router.post("/types", response_model=FormTypeResponse, status_code=status.HTTP_201_CREATED)
+async def create_new_form_type(
+    payload: FormTypeCreate,
+    current_user: User = Depends(require_roles([RoleNameEnum.SUPER_ADMIN])),
+    db: AsyncSession = Depends(get_db),
+):
+    """Super Admin endpoint to create a new form type before creating a form of that type."""
+    ft = await create_form_type(db, payload)
+    return FormTypeResponse.model_validate(ft)
+
+
+@router.put("/types/{type_id}", response_model=FormTypeResponse)
+async def update_existing_form_type(
+    type_id: int,
+    payload: FormTypeUpdate,
+    current_user: User = Depends(require_roles([RoleNameEnum.SUPER_ADMIN])),
+    db: AsyncSession = Depends(get_db),
+):
+    """Super Admin endpoint to update a form type."""
+    ft = await update_form_type(db, type_id, payload)
+    return FormTypeResponse.model_validate(ft)
+
+
+@router.delete("/types/{type_id}", status_code=status.HTTP_200_OK)
+async def delete_existing_form_type(
+    type_id: int,
+    current_user: User = Depends(require_roles([RoleNameEnum.SUPER_ADMIN])),
+    db: AsyncSession = Depends(get_db),
+):
+    """Super Admin endpoint to soft-delete a custom form type (blocks core types or types in use)."""
+    await delete_form_type(db, type_id)
+    return {
+        "status": "success",
+        "message": f"Form type '{type_id}' has been soft-deleted successfully.",
+    }
 
 
 # ==============================================================================
@@ -46,6 +105,7 @@ async def create_new_form(
     form = await create_form(db, form_in)
     return FormResponse(
         id=form.id,
+        form_type=form.form_type,
         form_title=form.form_title,
         description=form.description,
         is_active=form.is_active,
@@ -58,11 +118,12 @@ async def create_new_form(
 @router.get("", response_model=List[FormResponse])
 async def get_all_forms(
     is_active: Optional[bool] = Query(None, description="Filter by active status"),
+    form_type: Optional[str] = Query(None, description="Filter by form_type (e.g. lead_form, loan_form, project_form)"),
     current_user: User = Depends(require_roles([RoleNameEnum.SUPER_ADMIN, RoleNameEnum.MANAGER, RoleNameEnum.EMPLOYEE])),
     db: AsyncSession = Depends(get_db),
 ):
     """Retrieves all forms with their respective active field counts."""
-    forms_data = await list_forms(db, is_active=is_active)
+    forms_data = await list_forms(db, is_active=is_active, form_type=form_type)
     return [FormResponse(**f) for f in forms_data]
 
 
@@ -79,6 +140,7 @@ async def get_form_details(
 
     return FormDetailResponse(
         id=form.id,
+        form_type=form.form_type,
         form_title=form.form_title,
         description=form.description,
         is_active=form.is_active,
@@ -96,12 +158,13 @@ async def update_form_metadata(
     current_user: User = Depends(require_roles([RoleNameEnum.SUPER_ADMIN])),
     db: AsyncSession = Depends(get_db),
 ):
-    """Super Admin endpoint to update form title, description, or is_active toggle."""
+    """Super Admin endpoint to update form type, title, description, or is_active toggle."""
     form = await update_form(db, form_id, form_in)
     active_field_count = len([fld for fld in form.fields if not fld.is_deleted and fld.is_active])
 
     return FormResponse(
         id=form.id,
+        form_type=form.form_type,
         form_title=form.form_title,
         description=form.description,
         is_active=form.is_active,

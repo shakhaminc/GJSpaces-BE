@@ -1,7 +1,67 @@
+import re
 import uuid
 from datetime import datetime
+from enum import Enum
 from typing import Any, List, Optional
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+class FormTypeEnum(str, Enum):
+    LEAD_FORM = "lead_form"
+    LOAN_FORM = "loan_form"
+    PROJECT_FORM = "project_form"
+    PLOTTING_FORM = "plotting_form"
+    COMMERCIAL_PROJECT_FORM = "commercial_project_form"
+
+
+FORM_TYPE_KEY_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+
+
+def normalize_form_type_key(raw: str) -> str:
+    """Normalizes a form_type string (e.g. 'Site Visit Form' -> 'site_visit_form') and validates format."""
+    cleaned = re.sub(r"[\s\-]+", "_", raw.strip().lower())
+    cleaned = re.sub(r"_+", "_", cleaned).strip("_")
+    if not cleaned or len(cleaned) > 80 or not FORM_TYPE_KEY_RE.match(cleaned):
+        raise ValueError(
+            "form_type must start with a letter and contain only lowercase letters, numbers, and underscores."
+        )
+    return cleaned
+
+
+# ----------------------------------------------------
+# Form Type Schemas
+# ----------------------------------------------------
+
+class FormTypeCreate(BaseModel):
+    form_type: str = Field(..., example="site_visit_form", description="Unique snake_case form type key")
+    is_active: bool = Field(True, description="Whether this form type is active")
+
+    @field_validator("form_type")
+    @classmethod
+    def validate_form_type(cls, v: str) -> str:
+        return normalize_form_type_key(v)
+
+
+class FormTypeUpdate(BaseModel):
+    form_type: Optional[str] = Field(None, example="updated_form_type")
+    is_active: Optional[bool] = Field(None)
+
+    @field_validator("form_type")
+    @classmethod
+    def validate_form_type(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        return normalize_form_type_key(v)
+
+
+class FormTypeResponse(BaseModel):
+    id: int
+    form_type: str
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
 
 
 # ----------------------------------------------------
@@ -59,17 +119,31 @@ class FormBase(BaseModel):
 
 
 class FormCreate(FormBase):
-    pass
+    form_type: str = Field(..., example="lead_form", description="Form type key from /forms/types (e.g. lead_form, loan_form, project_form, plotting_form, commercial_project_form)")
+
+    @field_validator("form_type")
+    @classmethod
+    def validate_form_type(cls, v: str) -> str:
+        return normalize_form_type_key(v)
 
 
 class FormUpdate(BaseModel):
+    form_type: Optional[str] = Field(None, example="lead_form")
     form_title: Optional[str] = Field(None, example="Updated Form Title")
     description: Optional[str] = Field(None)
     is_active: Optional[bool] = Field(None)
 
+    @field_validator("form_type")
+    @classmethod
+    def validate_form_type(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return None
+        return normalize_form_type_key(v)
+
 
 class FormResponse(FormBase):
     id: uuid.UUID
+    form_type: Optional[str] = None
     field_count: int = 0
     created_at: datetime
     updated_at: datetime

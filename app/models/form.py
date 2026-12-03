@@ -8,10 +8,36 @@ from app.core.database import Base
 from app.models.base import SoftDeleteMixin, TimestampMixin, UUIDPrimaryKeyMixin
 
 
+class FormType(Base, TimestampMixin, SoftDeleteMixin):
+    """Master table of form types (seeded with core enums; extensible by Super Admin)."""
+    __tablename__ = "form_types"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    form_type: Mapped[str] = mapped_column(
+        String(80),
+        unique=True,
+        nullable=False,
+        index=True,
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean,
+        default=True,
+        nullable=False,
+    )
+
+    forms: Mapped[List["Form"]] = relationship("Form", back_populates="form_type_obj")
+
+
 class Form(Base, UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin):
     """Represents a configurable form definition (e.g. Lead Format, Project Form)."""
     __tablename__ = "forms"
 
+    form_type_id: Mapped[Optional[int]] = mapped_column(
+        Integer,
+        ForeignKey("form_types.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
+    )
     form_title: Mapped[str] = mapped_column(
         String(200),
         nullable=False,
@@ -27,6 +53,12 @@ class Form(Base, UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin):
         nullable=False
     )
 
+    form_type_obj: Mapped[Optional["FormType"]] = relationship(
+        "FormType",
+        back_populates="forms",
+        lazy="selectin",
+    )
+
     # Relationship to fields
     fields: Mapped[List["FormField"]] = relationship(
         "FormField",
@@ -35,6 +67,10 @@ class Form(Base, UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin):
         order_by="FormField.display_order",
         lazy="selectin"
     )
+
+    @property
+    def form_type(self) -> Optional[str]:
+        return self.form_type_obj.form_type if self.form_type_obj else None
 
 
 class FormField(Base, UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin):

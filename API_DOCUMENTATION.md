@@ -67,7 +67,11 @@ On server startup, the database automatically initializes the default roles and 
 | `GET` | `/lead-statuses` | Super Admin | List all active lead statuses |
 | `PUT` | `/lead-statuses/{id}` | Super Admin | Update lead status name/description |
 | `DELETE` | `/lead-statuses/{id}` | Super Admin | Soft delete lead status |
-| `POST` | `/forms` | Super Admin | Create a new configurable form |
+| `GET` | `/forms/types` | Super Admin, Manager, Employee | List active form types |
+| `POST` | `/forms/types` | Super Admin | Create a new form type |
+| `PUT` | `/forms/types/{type_id}` | Super Admin | Update a form type |
+| `DELETE` | `/forms/types/{type_id}` | Super Admin | Soft delete a custom form type |
+| `POST` | `/forms` | Super Admin | Create a new configurable form (requires `form_type`) |
 | `GET` | `/forms` | Super Admin, Manager, Employee | List all active forms (with field count) |
 | `GET` | `/forms/{form_id}` | Super Admin, Manager, Employee | Get form structure with ordered fields |
 | `PUT` | `/forms/{form_id}` | Super Admin | Update form title, description, or status |
@@ -1029,12 +1033,49 @@ curl -s -X GET "http://localhost:8000/attendance" \
 ## 3.6 Configurable Forms (`/forms`)
 
 Provides a dynamic form configuration engine where Super Admin can define, modify, reorder, and soft-delete forms and their fields.
-Pre-seeded with the client's 5 Google Forms:
-1. **Lead Format** (26 fields)
-2. **Project Form** (29 fields)
-3. **Plotting Form** (12 fields)
-4. **Commercial Project Form** (21 fields)
-5. **Loan Format** (9 fields)
+Pre-seeded with the 5 core `FormTypeEnum` types (`lead_form`, `loan_form`, `project_form`, `plotting_form`, `commercial_project_form`) and the client's 5 Google Forms:
+1. **Lead Format** (`lead_form`, 26 fields)
+2. **Project Form** (`project_form`, 29 fields)
+3. **Plotting Form** (`plotting_form`, 12 fields)
+4. **Commercial Project Form** (`commercial_project_form`, 21 fields)
+5. **Loan Format** (`loan_form`, 9 fields)
+
+---
+
+### `GET /forms/types`
+Lists all active form types (`5` core enum types + any custom types created by Super Admin).
+
+- **Access:** `Super Admin`, `Manager`, `Employee`
+- **Query Params:** `is_active` (boolean, optional)
+
+---
+
+### `POST /forms/types`
+Creates a new `form_type` before creating a form of that type.
+
+- **Access:** `Super Admin` only
+
+**Request Body:**
+```json
+{
+  "form_type": "site_visit_form",
+  "is_active": true
+}
+```
+
+---
+
+### `PUT /forms/types/{type_id}`
+Updates a custom `form_type` or toggles `is_active`.
+
+- **Access:** `Super Admin` only
+
+---
+
+### `DELETE /forms/types/{type_id}`
+Soft deletes a custom `form_type` (core enum types and types in use by active forms cannot be deleted).
+
+- **Access:** `Super Admin` only
 
 ---
 
@@ -1042,13 +1083,14 @@ Pre-seeded with the client's 5 Google Forms:
 Retrieves all active configured forms with their active field counts.
 
 - **Access:** `Super Admin`, `Manager`, `Employee`
-- **Query Params:** `is_active` (boolean, optional)
+- **Query Params:** `is_active` (boolean, optional), `form_type` (string, optional)
 
 **Response `200 OK`:**
 ```json
 [
   {
     "id": "5521e888-269f-49dd-a532-f00415468cb9",
+    "form_type": "lead_form",
     "form_title": "Lead Format",
     "description": "Client lead capture form for prospective property buyers",
     "is_active": true,
@@ -1058,6 +1100,7 @@ Retrieves all active configured forms with their active field counts.
   },
   {
     "id": "291bda47-a609-463c-852b-35fbdb1668f4",
+    "form_type": "project_form",
     "form_title": "Project Form",
     "description": "Residential project details and developer registration form",
     "is_active": true,
@@ -1117,13 +1160,14 @@ Retrieves a complete form definition along with all its active fields sorted by 
 ---
 
 ### `POST /forms`
-Creates a new custom form.
+Creates a new custom form. Requires an active `form_type` (create new types first via `POST /forms/types`).
 
 - **Access:** `Super Admin` only
 
 **Request Body:**
 ```json
 {
+  "form_type": "site_visit_form",
   "form_title": "Site Visit Feedback Form",
   "description": "Feedback form collected after customer site visit",
   "is_active": true
@@ -1133,13 +1177,14 @@ Creates a new custom form.
 ---
 
 ### `PUT /forms/{form_id}`
-Updates a form's title, description, or `is_active` status.
+Updates a form's `form_type`, title, description, or `is_active` status.
 
 - **Access:** `Super Admin` only
 
 **Request Body:**
 ```json
 {
+  "form_type": "site_visit_form",
   "form_title": "Updated Site Visit Feedback",
   "description": "Updated description",
   "is_active": true
@@ -1292,7 +1337,7 @@ Validates and saves a dynamic form submission into the database.
 Retrieves paginated CRM submissions scoped by user role.
 
 - **Access:** `Super Admin`, `Manager`, `Employee`
-- **Query Params:** `form_id` (UUID, optional), `search` (string, optional), `page` (default `1`), `limit` (default `20`, max `100`).
+- **Query Params:** `form_id` (UUID, optional), `form_type` (string, optional), `search` (string, optional), `page` (default `1`), `limit` (default `20`, max `100`).
 
 ---
 

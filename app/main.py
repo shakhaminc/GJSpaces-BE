@@ -4,11 +4,12 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy import text
 
 from app.api import api_router
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal, Base, engine
-from app.services.form_service import seed_default_client_forms
+from app.services.form_service import seed_default_client_forms, seed_default_form_types
 from app.services.lead_config_service import seed_default_lead_configs
 from app.services.user_service import seed_default_roles_and_super_admin
 
@@ -18,10 +19,20 @@ async def lifespan(app: FastAPI):
     """Application lifespan: initializes database tables and seeds master roles, Super Admin, and lead configs."""
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        await conn.execute(
+            text(
+                "ALTER TABLE forms ADD COLUMN IF NOT EXISTS "
+                "form_type_id INTEGER REFERENCES form_types(id) ON DELETE RESTRICT"
+            )
+        )
+        await conn.execute(
+            text("CREATE INDEX IF NOT EXISTS ix_forms_form_type_id ON forms (form_type_id)")
+        )
 
     async with AsyncSessionLocal() as session:
         await seed_default_roles_and_super_admin(session)
         await seed_default_lead_configs(session)
+        await seed_default_form_types(session)
         await seed_default_client_forms(session)
 
     yield

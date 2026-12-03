@@ -3,17 +3,21 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.models.form import Form, FormField
+from app.models.form import Form, FormField, FormType
 from app.schemas.form import (
     FormCreate,
     FormFieldCreate,
     FormFieldReorderItem,
     FormFieldUpdate,
+    FormTypeCreate,
+    FormTypeEnum,
+    FormTypeUpdate,
     FormUpdate,
+    normalize_form_type_key,
 )
 
 logger = logging.getLogger(__name__)
@@ -34,11 +38,163 @@ FOS_NAMES = [
 
 
 # ==============================================================================
+# Form Type Service Methods
+# ==============================================================================
+
+CORE_FORM_TYPES = {e.value for e in FormTypeEnum}
+
+
+async def list_form_types(
+    db: AsyncSession, is_active: Optional[bool] = None
+) -> List[FormType]:
+    """Retrieves all non-deleted form types ordered by ID."""
+    stmt = (
+        select(FormType)
+        .where(FormType.is_deleted == False)
+        .order_by(FormType.id.asc())
+    )
+    if is_active is not None:
+        stmt = stmt.where(FormType.is_active == is_active)
+    return list((await db.execute(stmt)).scalars().all())
+
+
+async def get_form_type_by_id(db: AsyncSession, type_id: int) -> FormType:
+    stmt = select(FormType).where(
+        (FormType.id == type_id) & (FormType.is_deleted == False)
+    )
+    ft = (await db.execute(stmt)).scalar_one_or_none()
+    if not ft:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Form type with ID '{type_id}' was not found.",
+        )
+    return ft
+
+
+async def _resolve_active_form_type(db: AsyncSession, raw_form_type: str) -> FormType:
+    """Validates that form_type exists, is active, and is not soft-deleted."""
+    try:
+        key = normalize_form_type_key(raw_form_type)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+    stmt = select(FormType).where(
+        (FormType.form_type == key) & (FormType.is_deleted == False)
+    )
+    ft = (await db.execute(stmt)).scalar_one_or_none()
+    if not ft:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Form type '{key}' does not exist. Please create it first via POST /forms/types.",
+        )
+    if not ft.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Form type '{key}' is currently inactive.",
+        )
+    return ft
+
+
+async def create_form_type(db: AsyncSession, payload: FormTypeCreate) -> FormType:
+    """Creates a new form type (or revives a soft-deleted matching type)."""
+    key = payload.form_type
+    stmt = select(FormType).where(FormType.form_type == key)
+    existing = (await db.execute(stmt)).scalar_one_or_none()
+
+    if existing:
+        if not existing.is_deleted:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Form type '{key}' already exists.",
+            )
+        existing.is_deleted = False
+        existing.deleted_at = None
+        existing.is_active = payload.is_active
+        await db.commit()
+        await db.refresh(existing)
+        return existing
+
+    ft = FormType(form_type=key, is_active=payload.is_active)
+    db.add(ft)
+    await db.commit()
+    await db.refresh(ft)
+    return ft
+
+
+async def update_form_type(
+    db: AsyncSession, type_id: int, payload: FormTypeUpdate
+) -> FormType:
+    ft = await get_form_type_by_id(db, type_id)
+
+    if payload.form_type is not None and payload.form_type != ft.form_type:
+        if ft.form_type in CORE_FORM_TYPES:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Core form type '{ft.form_type}' cannot be renamed.",
+            )
+        dup_stmt = select(FormType).where(
+            (FormType.form_type == payload.form_type)
+            & (FormType.id != type_id)
+            & (FormType.is_deleted == False)
+        )
+        if (await db.execute(dup_stmt)).scalar_one_or_none():
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Form type '{payload.form_type}' already exists.",
+            )
+        ft.form_type = payload.form_type
+
+    if payload.is_active is not None:
+        ft.is_active = payload.is_active
+
+    await db.commit()
+    await db.refresh(ft)
+    return ft
+
+
+async def delete_form_type(db: AsyncSession, type_id: int) -> bool:
+    ft = await get_form_type_by_id(db, type_id)
+    if ft.form_type in CORE_FORM_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Core form type '{ft.form_type}' cannot be deleted.",
+        )
+
+    in_use_stmt = select(func.count(Form.id)).where(
+        (Form.form_type_id == type_id) & (Form.is_deleted == False)
+    )
+    in_use_count = (await db.execute(in_use_stmt)).scalar() or 0
+    if in_use_count > 0:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Form type '{ft.form_type}' is currently used by {in_use_count} active form(s).",
+        )
+
+    ft.is_deleted = True
+    ft.deleted_at = datetime.now(timezone.utc)
+    ft.is_active = False
+    await db.commit()
+    return True
+
+
+async def seed_default_form_types(db: AsyncSession) -> None:
+    """Seeds the 5 core FormTypeEnum rows into form_types if missing."""
+    for enum_item in FormTypeEnum:
+        stmt = select(FormType).where(FormType.form_type == enum_item.value)
+        existing = (await db.execute(stmt)).scalar_one_or_none()
+        if not existing:
+            db.add(FormType(form_type=enum_item.value, is_active=True))
+    await db.commit()
+
+
+# ==============================================================================
 # Form Service Methods
 # ==============================================================================
 
 async def create_form(db: AsyncSession, form_in: FormCreate) -> Form:
-    """Creates a new form definition."""
+    """Creates a new form definition linked to an active FormType."""
+    ft = await _resolve_active_form_type(db, form_in.form_type)
+
     dup_stmt = select(Form).where(
         (Form.form_title.ilike(form_in.form_title.strip()))
         & (Form.is_deleted == False)
@@ -52,6 +208,7 @@ async def create_form(db: AsyncSession, form_in: FormCreate) -> Form:
 
     form = Form(
         id=uuid.uuid4(),
+        form_type_id=ft.id,
         form_title=form_in.form_title.strip(),
         description=form_in.description,
         is_active=form_in.is_active,
@@ -61,16 +218,26 @@ async def create_form(db: AsyncSession, form_in: FormCreate) -> Form:
     return await get_form_by_id(db, form.id)
 
 
-async def list_forms(db: AsyncSession, is_active: Optional[bool] = None) -> List[Dict[str, Any]]:
+async def list_forms(
+    db: AsyncSession,
+    is_active: Optional[bool] = None,
+    form_type: Optional[str] = None,
+) -> List[Dict[str, Any]]:
     """Retrieves all non-deleted forms with their respective active field counts."""
     stmt = (
         select(Form)
         .where(Form.is_deleted == False)
-        .options(selectinload(Form.fields))
+        .options(selectinload(Form.fields), selectinload(Form.form_type_obj))
         .order_by(Form.created_at.desc())
     )
     if is_active is not None:
         stmt = stmt.where(Form.is_active == is_active)
+    if form_type is not None and form_type.strip():
+        try:
+            key = normalize_form_type_key(form_type)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+        stmt = stmt.join(FormType, Form.form_type_id == FormType.id).where(FormType.form_type == key)
 
     result = await db.execute(stmt)
     forms = result.scalars().all()
@@ -80,6 +247,7 @@ async def list_forms(db: AsyncSession, is_active: Optional[bool] = None) -> List
         active_fields = [fld for fld in f.fields if not fld.is_deleted and fld.is_active]
         response_items.append({
             "id": f.id,
+            "form_type": f.form_type,
             "form_title": f.form_title,
             "description": f.description,
             "is_active": f.is_active,
@@ -95,7 +263,8 @@ async def get_form_by_id(db: AsyncSession, form_id: uuid.UUID) -> Form:
     stmt = (
         select(Form)
         .where((Form.id == form_id) & (Form.is_deleted == False))
-        .options(selectinload(Form.fields))
+        .options(selectinload(Form.fields), selectinload(Form.form_type_obj))
+        .execution_options(populate_existing=True)
     )
     result = await db.execute(stmt)
     form = result.scalar_one_or_none()
@@ -114,8 +283,12 @@ async def get_form_by_id(db: AsyncSession, form_id: uuid.UUID) -> Form:
 
 
 async def update_form(db: AsyncSession, form_id: uuid.UUID, form_in: FormUpdate) -> Form:
-    """Updates form metadata (title, description, is_active)."""
+    """Updates form metadata (form_type, title, description, is_active)."""
     form = await get_form_by_id(db, form_id)
+
+    if form_in.form_type is not None:
+        ft = await _resolve_active_form_type(db, form_in.form_type)
+        form.form_type_id = ft.id
 
     if form_in.form_title is not None and form_in.form_title.strip() != form.form_title:
         dup_stmt = select(Form).where(
@@ -262,6 +435,7 @@ async def seed_default_client_forms(db: AsyncSession) -> None:
         # 1. Lead Format (26 Fields)
         {
             "form_title": "Lead Format",
+            "form_type": FormTypeEnum.LEAD_FORM.value,
             "description": "Client lead capture form for prospective property buyers",
             "fields": [
                 {"field_name": "Customer Name", "field_type": "text", "is_required": True, "display_order": 1, "options": None},
@@ -295,6 +469,7 @@ async def seed_default_client_forms(db: AsyncSession) -> None:
         # 2. Project Form (29 Fields)
         {
             "form_title": "Project Form",
+            "form_type": FormTypeEnum.PROJECT_FORM.value,
             "description": "Residential project details and developer registration form",
             "fields": [
                 {"field_name": "FOS Name", "field_type": "select", "is_required": True, "display_order": 1, "options": ["Pallavi Mam", "Trupti Mam", "Rupali Pawar", "Rohan Borude", "Shailendra Parmar", "Rohit Suryawanshi", "Rahul Talwalkar", "Abhishek Rathod", "Ganesh Jadhav"]},
@@ -331,6 +506,7 @@ async def seed_default_client_forms(db: AsyncSession) -> None:
         # 3. Plotting Form (12 Fields)
         {
             "form_title": "Plotting Form",
+            "form_type": FormTypeEnum.PLOTTING_FORM.value,
             "description": "Land and plotting project registration form",
             "fields": [
                 {"field_name": "FOS Name", "field_type": "select", "is_required": False, "display_order": 1, "options": FOS_NAMES},
@@ -350,6 +526,7 @@ async def seed_default_client_forms(db: AsyncSession) -> None:
         # 4. Commercial Project Form (21 Fields)
         {
             "form_title": "Commercial Project Form",
+            "form_type": FormTypeEnum.COMMERCIAL_PROJECT_FORM.value,
             "description": "Commercial shop, office space, and studio project registration form",
             "fields": [
                 {"field_name": "FOS Name", "field_type": "select", "is_required": False, "display_order": 1, "options": FOS_NAMES},
@@ -378,6 +555,7 @@ async def seed_default_client_forms(db: AsyncSession) -> None:
         # 5. Loan Format (9 Fields)
         {
             "form_title": "Loan Format",
+            "form_type": FormTypeEnum.LOAN_FORM.value,
             "description": "Loan lead capture format for home, vehicle, and personal loans",
             "fields": [
                 {"field_name": "Lead Source", "field_type": "select", "is_required": True, "display_order": 1, "options": ["Ganesh Jadhav", "Rahul", "Company Data", "Rohit Data", "Siddhant", "Self", "Social Media"]},
@@ -393,17 +571,24 @@ async def seed_default_client_forms(db: AsyncSession) -> None:
         }
     ]
 
+    type_rows = (await db.execute(select(FormType).where(FormType.is_deleted == False))).scalars().all()
+    type_id_map = {ft.form_type: ft.id for ft in type_rows}
+
     for item in default_forms:
+        target_type_id = type_id_map.get(item.get("form_type"))
         stmt = select(Form).where(
             (Form.form_title.ilike(item["form_title"].strip()))
             & (Form.is_deleted == False)
         )
         existing = (await db.execute(stmt)).scalar_one_or_none()
         if existing:
+            if existing.form_type_id is None and target_type_id is not None:
+                existing.form_type_id = target_type_id
             continue
 
         form = Form(
             id=uuid.uuid4(),
+            form_type_id=target_type_id,
             form_title=item["form_title"],
             description=item["description"],
             is_active=True,
