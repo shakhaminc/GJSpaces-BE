@@ -1,6 +1,7 @@
 from app.core.database import Base
 from app.models.attendance import Attendance
 from app.models.base import SoftDeleteMixin, TimestampMixin, UUIDPrimaryKeyMixin
+from app.models.enquiry import ConsultationEnquiry, LoanEnquiry
 from app.models.form import Form, FormField
 from app.models.lead_config import LeadCategory, LeadSource, LeadStatus
 from app.models.otp import UserOTP
@@ -26,4 +27,6 @@ __all__ = [
     "FormSubmissionValue",
     "RawLeadBatch",
     "RawLead",
+    "ConsultationEnquiry",
+    "LoanEnquiry",
 ]

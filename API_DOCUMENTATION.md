@@ -92,6 +92,14 @@ On server startup, the database automatically initializes the default roles and 
 | `GET` | `/raw-leads/{lead_id}` | Super Admin, Manager, Employee | Get raw lead details (Employees: confirmed assigned only) |
 | `PATCH` | `/raw-leads/{lead_id}/status` | Super Admin, Manager, Employee | Update calling status and remarks |
 | `DELETE` | `/raw-leads/{lead_id}` | Super Admin | Soft delete a raw lead |
+| `POST` | `/enquiries/consultation` | Public | Submit a Real Estate Consultation enquiry |
+| `POST` | `/enquiries/loan` | Public | Submit a Loan enquiry |
+| `GET` | `/enquiries/consultation` | Super Admin | List Real Estate Consultation enquiries (paginated & filtered) |
+| `GET` | `/enquiries/consultation/{enquiry_id}` | Super Admin | Get a single Consultation enquiry by UUID |
+| `PATCH` | `/enquiries/consultation/{enquiry_id}/status` | Super Admin | Update Consultation enquiry status |
+| `GET` | `/enquiries/loan` | Super Admin | List Loan enquiries (paginated & filtered) |
+| `GET` | `/enquiries/loan/{enquiry_id}` | Super Admin | Get a single Loan enquiry by UUID |
+| `PATCH` | `/enquiries/loan/{enquiry_id}/status` | Super Admin | Update Loan enquiry status |
 
 ---
 
@@ -1427,4 +1435,114 @@ Updates calling `status` (`new`, `called`, `interested`, `not_interested`, `no_a
 
 ### `DELETE /raw-leads/{lead_id}`
 Soft deletes a raw lead.
+- **Access:** `Super Admin` only
+
+---
+
+## 3.9 Website Enquiries (`/enquiries`)
+
+Public lead-capture APIs for **Real Estate Consultation** and **Loan Enquiries** (stored with standard UUIDs), plus Super Admin listing/status APIs.
+
+- **Consultation Admin Email:** Sent to `TO_EMAIL` (fallback `ADMIN_EMAIL`) from `.env` with all submitted form details.
+- **Loan Admin Email:** Sent to `LOAN_ENQUIRY_EMAIL` (fallback `TO_EMAIL` / `ADMIN_EMAIL`) from `.env` with all submitted form details.
+- **Client Notification Email:** Sends a simple confirmation notification to the user's `email` when provided (`clientEmailStatus: "queued"`), or skips when omitted (`"skipped_no_email"`).
+
+---
+
+### `POST /enquiries/consultation`
+- **Access:** Public
+- **Sample Request Body:**
+```json
+{
+  "fullName": "Aarav Mehta",
+  "phone": "+91 9876543210",
+  "service": "Residential Properties",
+  "email": "aarav@example.com",
+  "location": "Baner, Pune",
+  "budget": "₹1.5 Crore - ₹5 Crore",
+  "description": "Looking for a 3 BHK residence near Baner Highway.",
+  "agreePrivacy": true
+}
+```
+- **Response `201 Created`:**
+```json
+{
+  "success": true,
+  "enquiryId": "a1b2c3d4-e5f6-4789-abcd-1234567890ef",
+  "message": "Thank you for your enquiry! Our team will contact you shortly.",
+  "notifications": {
+    "adminEmailStatus": "queued",
+    "clientEmailStatus": "queued"
+  },
+  "createdAt": "2026-12-03T10:15:00Z"
+}
+```
+
+---
+
+### `POST /enquiries/loan`
+- **Access:** Public
+- **Sample Request Body:**
+```json
+{
+  "fullName": "Priya Kulkarni",
+  "mobileNumber": "9876543210",
+  "email": "priya@example.com",
+  "city": "Pune",
+  "loanRequirement": "Home Loan",
+  "loanAmount": "₹50 Lakhs–1 Crore",
+  "employmentType": "Salaried",
+  "agreeConsent": true
+}
+```
+- **Response `201 Created`:**
+```json
+{
+  "success": true,
+  "enquiryId": "f1e2d3c4-b5a6-4789-abcd-0987654321fe",
+  "message": "Thank you for your enquiry! Our team will contact you shortly.",
+  "notifications": {
+    "adminEmailStatus": "queued",
+    "clientEmailStatus": "queued"
+  },
+  "createdAt": "2026-12-03T10:15:00Z"
+}
+```
+
+---
+
+### `GET /enquiries/consultation`
+Lists Real Estate Consultation enquiries.
+- **Access:** `Super Admin` only
+- **Query Params:** `service`, `budget`, `status` (`new` | `contacted` | `in_progress` | `closed`), `search`, `page` (`1`), `limit` (`20`)
+
+---
+
+### `GET /enquiries/consultation/{enquiry_id}`
+Retrieves a single Consultation enquiry by UUID.
+- **Access:** `Super Admin` only
+
+---
+
+### `PATCH /enquiries/consultation/{enquiry_id}/status`
+Updates Consultation enquiry status (`new`, `contacted`, `in_progress`, `closed`).
+- **Access:** `Super Admin` only
+
+---
+
+### `GET /enquiries/loan`
+Lists Loan enquiries.
+- **Access:** `Super Admin` only
+- **Query Params:** `loan_requirement`, `loan_amount`, `employment_type`, `city`, `status` (`new` | `contacted` | `in_progress` | `closed`), `search`, `page` (`1`), `limit` (`20`)
+
+---
+
+### `GET /enquiries/loan/{enquiry_id}`
+Retrieves a single Loan enquiry by UUID.
+- **Access:** `Super Admin` only
+
+---
+
+### `PATCH /enquiries/loan/{enquiry_id}/status`
+Updates Loan enquiry status (`new`, `contacted`, `in_progress`, `closed`).
 - **Access:** `Super Admin` only

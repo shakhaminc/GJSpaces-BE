@@ -1,11 +1,13 @@
 import asyncio
+import html
 import logging
+import re
 import smtplib
 from email.header import Header
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.utils import formatdate, make_msgid
-from typing import Any, Optional
+from typing import Any, List, Optional, Tuple
 
 from app.core.config import settings
 
@@ -23,13 +25,18 @@ def _send_smtp_email_sync(
         logger.warning("SMTP configuration is incomplete. Skipping email delivery.")
         return False
 
+    recipients = [r.strip() for r in re.split(r"[,;\s]+", to_email) if r.strip()]
+    if not recipients:
+        logger.warning("No valid recipient email address provided. Skipping email delivery.")
+        return False
+
     msg = MIMEMultipart("alternative")
     sender_display = settings.FROM_NAME or "GJ Spaces CRM"
     sender_address = settings.FROM_EMAIL or settings.SMTP_USERNAME
 
     # RFC-compliant headers for fast spam verification and high priority delivery
     msg["From"] = f"{sender_display} <{sender_address}>"
-    msg["To"] = to_email
+    msg["To"] = ", ".join(recipients)
     msg["Subject"] = Header(subject, "utf-8")
     msg["Date"] = formatdate(localtime=True)
     msg["Message-ID"] = make_msgid(domain="gjspaces.com")
@@ -52,7 +59,7 @@ def _send_smtp_email_sync(
             server.ehlo()
 
         server.login(settings.SMTP_USERNAME, settings.SMTP_PASSWORD)
-        server.sendmail(sender_address, [to_email], msg.as_string())
+        server.sendmail(sender_address, recipients, msg.as_string())
         server.quit()
         logger.info(f"Email sent successfully to {to_email} with subject '{subject}'")
         return True
@@ -223,3 +230,89 @@ async def send_user_credentials_email(
         f"GJ Spaces CRM"
     )
     return await send_email(to_email, subject, html_content, text_content)
+
+
+def _render_enquiry_rows(details: List[Tuple[str, Optional[str]]]) -> Tuple[str, str]:
+    """Builds escaped HTML table rows and plain-text lines for enquiry detail emails."""
+    html_rows = []
+    text_lines = []
+    for label, val in details:
+        display_val = val if (val is not None and str(val).strip() != "") else "—"
+        html_rows.append(
+            f"<tr>"
+            f"<td style='padding:10px 14px;font-weight:600;color:#475569;border-bottom:1px solid #e2e8f0;width:36%;'>{html.escape(label)}</td>"
+            f"<td style='padding:10px 14px;color:#0f172a;border-bottom:1px solid #e2e8f0;'>{html.escape(str(display_val))}</td>"
+            f"</tr>"
+        )
+        text_lines.append(f"{label}: {display_val}")
+    return "".join(html_rows), "\n".join(text_lines)
+
+
+def _wrap_enquiry_card(header_title: str, intro_html: str, table_rows_html: str, outro_html: str) -> str:
+    return f"""
+    <!DOCTYPE html>
+    <html>
+    <head><meta charset="utf-8"><title>{html.escape(header_title)}</title></head>
+    <body style="font-family:'Segoe UI',Tahoma,Geneva,Verdana,sans-serif;background:#f4f6f9;margin:0;padding:20px;color:#333;">
+      <div style="max-width:580px;margin:0 auto;background:#ffffff;border-radius:8px;overflow:hidden;border:1px solid #e1e8ed;">
+        <div style="background:#0f172a;color:#ffffff;padding:22px 24px;text-align:center;">
+          <h1 style="margin:0;font-size:20px;">{html.escape(header_title)}</h1>
+        </div>
+        <div style="padding:26px 24px;">
+          {intro_html}
+          <table style="width:100%;border-collapse:collapse;margin:18px 0;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;">
+            {table_rows_html}
+          </table>
+          {outro_html}
+        </div>
+        <div style="text-align:center;font-size:12px;color:#94a3b8;padding:14px;border-top:1px solid #f1f5f9;">
+          &copy; 2026 GJ Spaces. All rights reserved.
+        </div>
+      </div>
+    </body>
+    </html>
+    """
+
+
+async def send_enquiry_admin_notification_email(
+    to_email: str,
+    enquiry_title: str,
+    enquiry_id: str,
+    client_name: str,
+    details: List[Tuple[str, Optional[str]]],
+) -> bool:
+    """Sends full enquiry details to the configured admin/team recipient email."""
+    subject = f"New {enquiry_title}: {enquiry_id} - {client_name}"
+    rows_html, text_rows = _render_enquiry_rows([("Enquiry ID", enquiry_id), *details])
+    intro_html = (
+        f"<p>Hello Team,</p>"
+        f"<p>A new <strong>{html.escape(enquiry_title)}</strong> has been submitted via the website. Details below:</p>"
+    )
+    outro_html = "<p style='font-size:13px;color:#64748b;'>Please follow up with the client promptly.</p>"
+    html_body = _wrap_enquiry_card(f"New {enquiry_title}", intro_html, rows_html, outro_html)
+    text_body = f"New {enquiry_title} Received\n\nEnquiry ID: {enquiry_id}\n{text_rows}\n\nGJ Spaces"
+    return await send_email(to_email, subject, html_body, text_body)
+
+
+async def send_enquiry_client_confirmation_email(
+    to_email: str,
+    client_name: str,
+    enquiry_title: str,
+    enquiry_id: str,
+) -> bool:
+    """Sends a concise confirmation email to the user notifying them that their enquiry was submitted."""
+    subject = f"Enquiry Submitted ({enquiry_id}) - GJ Spaces"
+    intro_html = (
+        f"<p>Hello <strong>{html.escape(client_name)}</strong>,</p>"
+        f"<p>Thank you for reaching out to <strong>GJ Spaces</strong>. Your <strong>{html.escape(enquiry_title)}</strong> has been submitted successfully.</p>"
+        f"<p><strong>Reference ID:</strong> {html.escape(enquiry_id)}</p>"
+    )
+    outro_html = "<p style='font-size:13px;color:#64748b;'>Our team will review your request and contact you shortly.</p>"
+    html_body = _wrap_enquiry_card("Enquiry Submitted - GJ Spaces", intro_html, "", outro_html)
+    text_body = (
+        f"Hello {client_name},\n\n"
+        f"Thank you for reaching out to GJ Spaces. Your {enquiry_title} has been submitted successfully.\n"
+        f"Reference ID: {enquiry_id}\n\n"
+        f"Our team will contact you shortly.\nGJ Spaces"
+    )
+    return await send_email(to_email, subject, html_body, text_body)

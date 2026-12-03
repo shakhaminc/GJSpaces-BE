@@ -31,6 +31,7 @@ class Settings(BaseSettings):
     SMTP_PASSWORD: Optional[str] = None
     FROM_EMAIL: Optional[str] = None
     TO_EMAIL: Optional[str] = None
+    LOAN_ENQUIRY_EMAIL: Optional[str] = None
     FROM_NAME: Optional[str] = None
 
     # Security & JWT (required in .env)

@@ -14,6 +14,18 @@ from app.schemas.auth import (
     VerifyOTPRequest,
 )
 from app.schemas.common import ErrorEnvelope, ResponseEnvelope
+from app.schemas.enquiry import (
+    ConsultationEnquiryCreate,
+    ConsultationEnquiryListResponse,
+    ConsultationEnquiryResponse,
+    EnquiryCreateResponse,
+    EnquiryStatusEnum,
+    EnquiryStatusUpdateRequest,
+    LoanEnquiryCreate,
+    LoanEnquiryListResponse,
+    LoanEnquiryResponse,
+    NotificationStatus,
+)
 from app.schemas.form import (
     FormCreate,
     FormDetailResponse,
