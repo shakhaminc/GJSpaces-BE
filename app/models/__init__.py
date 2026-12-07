@@ -1,6 +1,14 @@
 from app.core.database import Base
 from app.models.attendance import Attendance
 from app.models.base import SoftDeleteMixin, TimestampMixin, UUIDPrimaryKeyMixin
+from app.models.crm_entities import (
+    CommercialProject,
+    DynamicTableColumn,
+    Lead,
+    Loan,
+    Plotting,
+    Project,
+)
 from app.models.enquiry import ConsultationEnquiry, LoanEnquiry
 from app.models.form import Form, FormField, FormType
 from app.models.lead_config import LeadCategory, LeadSource, LeadStatus
@@ -30,4 +38,10 @@ __all__ = [
     "RawLead",
     "ConsultationEnquiry",
     "LoanEnquiry",
+    "DynamicTableColumn",
+    "Lead",
+    "Project",
+    "Plotting",
+    "CommercialProject",
+    "Loan",
 ]

@@ -9,9 +9,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models.form import Form, FormField, FormType
+from app.models.raw_lead import RawLead
 from app.models.submission import FormSubmission, FormSubmissionValue
 from app.models.user import User
 from app.schemas.form import normalize_form_type_key
+from app.schemas.raw_lead import BatchAssignmentStatusEnum
+from app.services.domain_sync_service import (
+    soft_delete_domain_record_for_submission,
+    sync_submission_to_domain,
+)
 from app.schemas.submission import (
     DuplicateActionEnum,
     DuplicateCheckResponse,
@@ -533,19 +539,73 @@ async def find_duplicate_submissions_by_phone(
 # Core CRUD Operations
 # ==============================================================================
 
+async def _validate_and_prefill_from_raw_lead(
+    db: AsyncSession,
+    current_user: User,
+    raw_lead_id: uuid.UUID,
+    active_fields: List[FormField],
+    raw_values: Dict[str, Any],
+) -> Tuple[RawLead, Dict[str, Any]]:
+    stmt = (
+        select(RawLead)
+        .where((RawLead.id == raw_lead_id) & (RawLead.is_deleted == False))
+        .options(selectinload(RawLead.batch))
+    )
+    raw_lead = (await db.execute(stmt)).scalar_one_or_none()
+    if not raw_lead:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Raw lead '{raw_lead_id}' was not found.",
+        )
+    if not raw_lead.batch or raw_lead.batch.assignment_status != BatchAssignmentStatusEnum.CONFIRMED.value:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Raw lead batch must be confirmed before converting via form submission.",
+        )
+    if not _is_privileged(current_user) and raw_lead.assigned_to != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You can only submit forms for raw leads assigned to you.",
+        )
+    if raw_lead.status == "converted" or raw_lead.converted_submission_id is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This raw lead has already been converted into a lead.",
+        )
+
+    enriched = dict(raw_values)
+    for fld in active_fields:
+        key_str = str(fld.id)
+        if not _is_empty_value(enriched.get(key_str)):
+            continue
+        fname_lower = fld.field_name.strip().lower()
+        if fname_lower in ("customer name", "name") and raw_lead.name:
+            enriched[key_str] = raw_lead.name
+        elif (fld.field_type.lower() == "phone" or "contact" in fname_lower) and raw_lead.mobile_no:
+            enriched[key_str] = raw_lead.mobile_no
+    return raw_lead, enriched
+
+
 async def create_or_override_submission(
     db: AsyncSession,
     current_user: User,
     payload: SubmissionCreateRequest,
 ) -> Tuple[Optional[SubmissionDetailResponse], Optional[DuplicateCheckResponse]]:
     """
-    Validates and saves a dynamic form submission into the database.
-    If duplicate phone is found and duplicate_action == 'check', returns (None, DuplicateCheckResponse).
-    Otherwise creates or overrides and returns (SubmissionDetailResponse, None).
+    Validates and saves a dynamic form submission into the database,
+    syncs it to its dedicated domain/dynamic table, and optionally converts a raw_lead.
     """
     form, active_fields = await _get_active_form_with_fields(db, payload.form_id)
+
+    raw_lead: Optional[RawLead] = None
+    effective_values = payload.values
+    if payload.raw_lead_id is not None:
+        raw_lead, effective_values = await _validate_and_prefill_from_raw_lead(
+            db, current_user, payload.raw_lead_id, active_fields, payload.values
+        )
+
     normalized_values = _validate_submission_payload_values(
-        active_fields, payload.values, require_all_mandatory=True
+        active_fields, effective_values, require_all_mandatory=True
     )
 
     primary_name, primary_contact, norm_contact = _extract_summary_metadata(
@@ -575,6 +635,7 @@ async def create_or_override_submission(
                 primary_name=primary_name,
                 primary_contact=primary_contact,
                 norm_contact=norm_contact,
+                raw_lead=raw_lead,
             ), None
     elif payload.duplicate_action == DuplicateActionEnum.OVERRIDE:
         if payload.override_submission_id is None:
@@ -601,13 +662,14 @@ async def create_or_override_submission(
             primary_name=primary_name,
             primary_contact=primary_contact,
             norm_contact=norm_contact,
+            raw_lead=raw_lead,
         ), None
 
     submission = FormSubmission(
         id=uuid.uuid4(),
         form_id=form.id,
         submitted_by=current_user.id,
-        assigned_to=current_user.id,
+        assigned_to=raw_lead.assigned_to if (raw_lead and raw_lead.assigned_to) else current_user.id,
         primary_name=primary_name,
         primary_contact=primary_contact,
         normalized_contact=norm_contact,
@@ -616,6 +678,16 @@ async def create_or_override_submission(
     await db.flush()
 
     _upsert_submission_values(db, submission.id, active_fields, normalized_values)
+    await db.flush()
+
+    loaded_for_sync = await _load_submission_for_response(db, submission.id)
+    await sync_submission_to_domain(
+        db, loaded_for_sync, raw_lead_id=raw_lead.id if raw_lead else None
+    )
+
+    if raw_lead is not None:
+        raw_lead.status = "converted"
+        raw_lead.converted_submission_id = submission.id
 
     await db.commit()
     loaded = await _load_submission_for_response(db, submission.id)
@@ -674,6 +746,7 @@ async def _apply_override(
     primary_name: Optional[str],
     primary_contact: Optional[str],
     norm_contact: Optional[str],
+    raw_lead: Optional[RawLead] = None,
 ) -> SubmissionDetailResponse:
     existing_map = {v.field_id: v for v in target_sub.values}
     _upsert_submission_values(db, target_sub.id, active_fields, normalized_values, existing_map)
@@ -681,6 +754,16 @@ async def _apply_override(
     target_sub.primary_name = primary_name
     target_sub.primary_contact = primary_contact
     target_sub.normalized_contact = norm_contact
+
+    await db.flush()
+    loaded_for_sync = await _load_submission_for_response(db, target_sub.id)
+    await sync_submission_to_domain(
+        db, loaded_for_sync, raw_lead_id=raw_lead.id if raw_lead else None
+    )
+
+    if raw_lead is not None:
+        raw_lead.status = "converted"
+        raw_lead.converted_submission_id = target_sub.id
 
     await db.commit()
     loaded = await _load_submission_for_response(db, target_sub.id)
@@ -816,6 +899,10 @@ async def update_submission(
     sub.primary_contact = primary_contact
     sub.normalized_contact = norm_contact
 
+    await db.flush()
+    loaded_for_sync = await _load_submission_for_response(db, sub.id)
+    await sync_submission_to_domain(db, loaded_for_sync)
+
     await db.commit()
     loaded = await _load_submission_for_response(db, sub.id)
     return serialize_submission_detail(loaded, action_taken="updated")
@@ -825,8 +912,10 @@ async def soft_delete_submission(
     db: AsyncSession,
     submission_id: uuid.UUID,
 ) -> bool:
-    stmt = select(FormSubmission).where(
-        (FormSubmission.id == submission_id) & (FormSubmission.is_deleted == False)
+    stmt = (
+        select(FormSubmission)
+        .where((FormSubmission.id == submission_id) & (FormSubmission.is_deleted == False))
+        .options(selectinload(FormSubmission.form).selectinload(Form.form_type_obj))
     )
     sub = (await db.execute(stmt)).scalar_one_or_none()
     if not sub:
@@ -836,5 +925,6 @@ async def soft_delete_submission(
         )
     sub.is_deleted = True
     sub.deleted_at = datetime.now(timezone.utc)
+    await soft_delete_domain_record_for_submission(db, sub)
     await db.commit()
     return True

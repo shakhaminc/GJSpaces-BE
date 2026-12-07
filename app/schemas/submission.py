@@ -26,6 +26,10 @@ class SubmissionUserSummary(BaseModel):
 
 class SubmissionCreateRequest(BaseModel):
     form_id: uuid.UUID = Field(..., description="Target form UUID")
+    raw_lead_id: Optional[uuid.UUID] = Field(
+        None,
+        description="Optional RawLead UUID when converting a raw lead after initial call",
+    )
     values: Dict[str, Any] = Field(
         ...,
         description="Map of field_id (UUID string) to submitted answer value",

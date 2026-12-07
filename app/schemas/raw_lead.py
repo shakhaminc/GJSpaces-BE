@@ -189,6 +189,7 @@ class RawLeadResponse(BaseModel):
     assigned_to: Optional[RawLeadUserSummary] = None
     assigned_by: Optional[RawLeadUserSummary] = None
     assigned_at: Optional[datetime] = None
+    converted_submission_id: Optional[uuid.UUID] = None
     created_at: datetime
     updated_at: datetime
 

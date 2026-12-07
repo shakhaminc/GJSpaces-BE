@@ -14,6 +14,15 @@ from app.schemas.auth import (
     VerifyOTPRequest,
 )
 from app.schemas.common import ErrorEnvelope, ResponseEnvelope
+from app.schemas.crm_entities import (
+    CommercialProjectResponse,
+    DynamicRecordsListResponse,
+    LeadResponse,
+    LoanResponse,
+    PaginatedDomainListResponse,
+    PlottingResponse,
+    ProjectResponse,
+)
 from app.schemas.enquiry import (
     ConsultationEnquiryCreate,
     ConsultationEnquiryListResponse,

@@ -19,6 +19,10 @@ from app.schemas.form import (
     FormUpdate,
     normalize_form_type_key,
 )
+from app.services.dynamic_table_service import (
+    ensure_dynamic_column_for_field,
+    ensure_dynamic_table_for_form_type,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -110,12 +114,15 @@ async def create_form_type(db: AsyncSession, payload: FormTypeCreate) -> FormTyp
         existing.is_deleted = False
         existing.deleted_at = None
         existing.is_active = payload.is_active
+        await ensure_dynamic_table_for_form_type(db, existing.form_type)
         await db.commit()
         await db.refresh(existing)
         return existing
 
     ft = FormType(form_type=key, is_active=payload.is_active)
     db.add(ft)
+    await db.flush()
+    await ensure_dynamic_table_for_form_type(db, ft.form_type)
     await db.commit()
     await db.refresh(ft)
     return ft
@@ -354,6 +361,8 @@ async def add_field_to_form(db: AsyncSession, form_id: uuid.UUID, field_in: Form
         is_active=field_in.is_active,
     )
     db.add(field)
+    await db.flush()
+    await ensure_dynamic_column_for_field(db, form.form_type_obj, field)
     await db.commit()
     return await get_field_by_id(db, field.id)
 

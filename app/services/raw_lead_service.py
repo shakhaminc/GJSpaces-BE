@@ -220,6 +220,7 @@ def serialize_raw_lead(lead: RawLead) -> RawLeadResponse:
         assigned_to=_serialize_user(lead.assignee),
         assigned_by=_serialize_user(lead.assigner),
         assigned_at=lead.assigned_at,
+        converted_submission_id=lead.converted_submission_id,
         created_at=lead.created_at,
         updated_at=lead.updated_at,
     )

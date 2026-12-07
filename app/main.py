@@ -9,7 +9,9 @@ from sqlalchemy import text
 from app.api import api_router
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal, Base, engine
-from app.services.form_service import seed_default_client_forms, seed_default_form_types
+from app.services.domain_sync_service import backfill_existing_submissions
+from app.services.dynamic_table_service import ensure_dynamic_table_for_form_type
+from app.services.form_service import list_form_types, seed_default_client_forms, seed_default_form_types
 from app.services.lead_config_service import seed_default_lead_configs
 from app.services.user_service import seed_default_roles_and_super_admin
 
@@ -34,6 +36,10 @@ async def lifespan(app: FastAPI):
         await seed_default_lead_configs(session)
         await seed_default_form_types(session)
         await seed_default_client_forms(session)
+        for ft in await list_form_types(session):
+            await ensure_dynamic_table_for_form_type(session, ft.form_type)
+        await session.commit()
+        await backfill_existing_submissions(session)
 
     yield
 

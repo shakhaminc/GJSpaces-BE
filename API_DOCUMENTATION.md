@@ -104,6 +104,18 @@ On server startup, the database automatically initializes the default roles and 
 | `GET` | `/enquiries/loan` | Super Admin | List Loan enquiries (paginated & filtered) |
 | `GET` | `/enquiries/loan/{enquiry_id}` | Super Admin | Get a single Loan enquiry by UUID |
 | `PATCH` | `/enquiries/loan/{enquiry_id}/status` | Super Admin | Update Loan enquiry status |
+| `GET` | `/leads` | Super Admin, Manager, Employee | List leads from `leads` table (Employees: own submitted or assigned only) |
+| `GET` | `/leads/{lead_id}` | Super Admin, Manager, Employee | Get single lead record from `leads` |
+| `GET` | `/projects` | Super Admin, Manager, Employee | List residential projects from `projects` |
+| `GET` | `/projects/{project_id}` | Super Admin, Manager, Employee | Get single residential project from `projects` |
+| `GET` | `/plottings` | Super Admin, Manager, Employee | List plotting projects from `plottings` |
+| `GET` | `/plottings/{plotting_id}` | Super Admin, Manager, Employee | Get single plotting project from `plottings` |
+| `GET` | `/commercial-projects` | Super Admin, Manager, Employee | List commercial projects from `commercial_projects` |
+| `GET` | `/commercial-projects/{project_id}` | Super Admin, Manager, Employee | Get single commercial project from `commercial_projects` |
+| `GET` | `/loans` | Super Admin, Manager, Employee | List loan records from `loans` |
+| `GET` | `/loans/{loan_id}` | Super Admin, Manager, Employee | Get single loan record from `loans` |
+| `GET` | `/crm/records/{form_type}` | Super Admin, Manager, Employee | List records from a dynamically generated `custom_<form_type>` table |
+| `GET` | `/crm/records/{form_type}/{record_id}` | Super Admin, Manager, Employee | Get a single record from a dynamically generated `custom_<form_type>` table |
 
 ---
 
@@ -1284,11 +1296,12 @@ Pre-flight check to see if a phone number already exists in CRM.
 ---
 
 ### `POST /crm/submissions`
-Validates and saves a dynamic form submission into the database.
+Validates and saves a dynamic form submission into the database, and dual-syncs the record into its corresponding core domain table (`leads`, `projects`, `plottings`, `commercial_projects`, `loans`) or dynamically created `custom_<form_type>` table.
 
 - **Access:** `Super Admin`, `Manager`, `Employee`
 - **Request Body:**
   - `form_id` (UUID, required)
+  - `raw_lead_id` (UUID, optional — when provided after an employee's initial call on a confirmed `raw_leads` row, prefills omitted Customer Name / Contact fields from `raw_leads` and marks the raw lead as `converted` with `converted_submission_id` set; no separate `/convert` endpoint needed)
   - `values` (object mapping `field_id` UUID → answer value, required)
   - `duplicate_action` (string, optional: `"check"` [default], `"override"`, `"add_new"`)
   - `override_submission_id` (UUID, optional target when `duplicate_action="override"`)
@@ -1297,6 +1310,7 @@ Validates and saves a dynamic form submission into the database.
 ```json
 {
   "form_id": "5521e888-269f-49dd-a532-f00415468cb9",
+  "raw_lead_id": "9f1c2d3e-4a5b-6c7d-8e9f-0a1b2c3d4e5f",
   "values": {
     "b036ad34-153b-47e7-ab3d-293e931184f7": "Amit Sharma",
     "c5acfe1a-67c0-4854-b65a-774e3f15441c": "9876543210"
@@ -1591,3 +1605,63 @@ Retrieves a single Loan enquiry by UUID.
 ### `PATCH /enquiries/loan/{enquiry_id}/status`
 Updates Loan enquiry status (`new`, `contacted`, `in_progress`, `closed`).
 - **Access:** `Super Admin` only
+
+---
+
+## 3.10 CRM Domain Tables & Dynamic Custom Tables
+
+Every form submission (`POST /crm/submissions`, `PUT /crm/submissions/{submission_id}`, `DELETE /crm/submissions/{submission_id}`) automatically syncs to either its structured domain table (for the 5 core `form_type` values) or its auto-managed PostgreSQL table `custom_<form_type>` (for any custom `form_type` created via `POST /forms/types` and fields added via `POST /forms/{form_id}/fields`):
+
+| `form_type` | Backing PostgreSQL Table | Dedicated Endpoints |
+| :--- | :--- | :--- |
+| `lead_form` | `leads` | `GET /leads`, `GET /leads/{lead_id}` |
+| `project_form` | `projects` | `GET /projects`, `GET /projects/{project_id}` |
+| `plotting_form` | `plottings` | `GET /plottings`, `GET /plottings/{plotting_id}` |
+| `commercial_project_form` | `commercial_projects` | `GET /commercial-projects`, `GET /commercial-projects/{project_id}` |
+| `loan_form` | `loans` | `GET /loans`, `GET /loans/{loan_id}` |
+| `<custom_type>` | `custom_<custom_type>` (auto-created + auto-altered) | `GET /crm/records/{form_type}`, `GET /crm/records/{form_type}/{record_id}` |
+
+**RBAC Scoping:** `Super Admin` and `Manager` can list and inspect all non-deleted records. `Employee` can only list and inspect records where `submitted_by` or `assigned_to` matches their user ID (`403 Forbidden` otherwise).
+
+---
+
+### `GET /leads` & `GET /leads/{lead_id}`
+Lists or retrieves converted/submitted lead records stored in the `leads` table.
+- **Access:** `Super Admin`, `Manager`, `Employee`
+- **Query Params (`GET /leads`):** `preferred_location`, `configuration`, `tentative_budget`, `want_loan` (`true`/`false`), `next_call_date` (`YYYY-MM-DD`), `lead_status_id` (`int`), `lead_category_id` (`int`), `search`, `page` (`1`), `limit` (`20`)
+
+---
+
+### `GET /projects` & `GET /projects/{project_id}`
+Lists or retrieves residential project records from `projects`.
+- **Access:** `Super Admin`, `Manager`, `Employee`
+- **Query Params (`GET /projects`):** `preferred_location`, `builder_name`, `fos_name`, `search`, `page` (`1`), `limit` (`20`)
+
+---
+
+### `GET /plottings` & `GET /plottings/{plotting_id}`
+Lists or retrieves plotting project records from `plottings`.
+- **Access:** `Super Admin`, `Manager`, `Employee`
+- **Query Params (`GET /plottings`):** `plotting_type`, `preferred_location`, `investor_deal_available`, `search`, `page` (`1`), `limit` (`20`)
+
+---
+
+### `GET /commercial-projects` & `GET /commercial-projects/{project_id}`
+Lists or retrieves commercial project records from `commercial_projects`.
+- **Access:** `Super Admin`, `Manager`, `Employee`
+- **Query Params (`GET /commercial-projects`):** `commercial_type`, `preferred_location`, `tentative_roi`, `search`, `page` (`1`), `limit` (`20`)
+
+---
+
+### `GET /loans` & `GET /loans/{loan_id}`
+Lists or retrieves loan records from `loans`.
+- **Access:** `Super Admin`, `Manager`, `Employee`
+- **Query Params (`GET /loans`):** `loan_type`, `employment_status`, `next_call_date` (`YYYY-MM-DD`), `search`, `page` (`1`), `limit` (`20`)
+
+---
+
+### `GET /crm/records/{form_type}` & `GET /crm/records/{form_type}/{record_id}`
+Lists or retrieves rows directly from the dynamically created `custom_<form_type>` table for any custom form type created via `POST /forms/types`.
+- **Access:** `Super Admin`, `Manager`, `Employee`
+- **Query Params (`GET /crm/records/{form_type}`):** `page` (`1`), `limit` (`20`)
+- **Note:** Passing one of the 5 core `form_type` keys returns `400 Bad Request` directing clients to `/leads`, `/projects`, `/plottings`, `/commercial-projects`, or `/loans`.
