@@ -183,6 +183,40 @@ def _validate_and_normalize_field_value(
             detail=f"Field '{field.field_name}' expects a boolean (true/false or Yes/No).",
         )
 
+    if ftype == "checkbox":
+        allowed = _allowed_option_values(field.options)
+        if allowed:
+            if not isinstance(raw_val, list):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Field '{field.field_name}' expects a list of selected checkbox options.",
+                )
+            lookup = {opt.strip().lower(): opt for opt in allowed}
+            normalized_items: List[str] = []
+            for item in raw_val:
+                item_str = str(item).strip()
+                if not item_str:
+                    continue
+                if item_str.lower() not in lookup:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=f"Invalid option '{item_str}' in '{field.field_name}'. Allowed options: {allowed}",
+                    )
+                normalized_items.append(lookup[item_str.lower()])
+            return normalized_items, ", ".join(normalized_items)
+        if isinstance(raw_val, bool):
+            return raw_val, ("Yes" if raw_val else "No")
+        if isinstance(raw_val, str):
+            lowered = raw_val.strip().lower()
+            if lowered in ("yes", "true", "1"):
+                return True, "Yes"
+            if lowered in ("no", "false", "0"):
+                return False, "No"
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Field '{field.field_name}' expects a boolean (true/false) or option list.",
+        )
+
     if ftype in ("select", "radio"):
         if isinstance(raw_val, (dict, list)):
             raise HTTPException(

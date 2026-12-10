@@ -30,6 +30,23 @@ async def lifespan(app: FastAPI):
         await conn.execute(
             text("CREATE INDEX IF NOT EXISTS ix_forms_form_type_id ON forms (form_type_id)")
         )
+        # Allow email/contact reuse after soft-delete via PostgreSQL partial unique indexes
+        await conn.execute(text("DROP INDEX IF EXISTS ix_users_email"))
+        await conn.execute(text("DROP INDEX IF EXISTS ix_users_contact_number"))
+        await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_users_email ON users (email)"))
+        await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_users_contact_number ON users (contact_number)"))
+        await conn.execute(
+            text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_users_email_active "
+                "ON users (LOWER(email)) WHERE is_deleted = false"
+            )
+        )
+        await conn.execute(
+            text(
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_users_contact_active "
+                "ON users (contact_number) WHERE is_deleted = false"
+            )
+        )
 
     async with AsyncSessionLocal() as session:
         await seed_default_roles_and_super_admin(session)
@@ -56,7 +73,51 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# CORS Middleware setup
+_PROTECTED_PREFIXES = (
+    "/me",
+    "/users",
+    "/attendance",
+    "/lead-sources",
+    "/lead-categories",
+    "/lead-statuses",
+    "/forms",
+    "/crm",
+    "/raw-leads",
+    "/leads",
+    "/projects",
+    "/plottings",
+    "/commercial-projects",
+    "/loans",
+)
+
+
+@app.middleware("http")
+async def require_bearer_header_on_protected_routes(request: Request, call_next):
+    """
+    Ensures missing Bearer credentials on protected paths (including /forms/types* and invalid
+    HTTP methods / trailing slashes on protected paths) return 401 before Starlette 405 matching.
+    """
+    path = request.url.path
+    if request.method != "OPTIONS":
+        needs_auth = any(path == p or path.startswith(f"{p}/") for p in _PROTECTED_PREFIXES)
+        if not needs_auth and path.startswith("/enquiries"):
+            # POST /enquiries/consultation and POST /enquiries/loan are public; other methods/routes require auth
+            needs_auth = request.method != "POST"
+        if needs_auth:
+            auth_header = request.headers.get("authorization") or ""
+            scheme, _, token = auth_header.partition(" ")
+            if scheme.lower() != "bearer" or not token.strip():
+                return JSONResponse(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    content={
+                        "detail": "Authentication credentials are missing. Please provide a valid access token."
+                    },
+                    headers={"WWW-Authenticate": "Bearer"},
+                )
+    return await call_next(request)
+
+
+# CORS Middleware setup (registered after auth middleware so CORS stays outermost)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],

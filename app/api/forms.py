@@ -1,6 +1,6 @@
 import uuid
 from typing import List, Optional
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -27,7 +27,9 @@ from app.services.form_service import (
     delete_field,
     delete_form,
     delete_form_type,
+    get_field_by_id,
     get_form_by_id,
+    list_fields_by_form_id,
     list_form_types,
     list_forms,
     reorder_fields,
@@ -127,6 +129,38 @@ async def get_all_forms(
     return [FormResponse(**f) for f in forms_data]
 
 
+@router.get("/", include_in_schema=False)
+async def get_form_missing_id(
+    current_user: User = Depends(require_roles([RoleNameEnum.SUPER_ADMIN, RoleNameEnum.MANAGER, RoleNameEnum.EMPLOYEE])),
+):
+    raise HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail="Form ID is required. Please provide a valid form ID in the URL.",
+    )
+
+
+@router.put("", include_in_schema=False)
+@router.put("/", include_in_schema=False)
+async def update_form_missing_id(
+    current_user: User = Depends(require_roles([RoleNameEnum.SUPER_ADMIN])),
+):
+    raise HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail="Form ID is required in the URL path. Please provide a valid form ID.",
+    )
+
+
+@router.delete("", include_in_schema=False)
+@router.delete("/", include_in_schema=False)
+async def delete_form_missing_id(
+    current_user: User = Depends(require_roles([RoleNameEnum.SUPER_ADMIN])),
+):
+    raise HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail="Form ID is required. Please provide a valid form ID in the URL.",
+    )
+
+
 @router.get("/{form_id}", response_model=FormDetailResponse)
 async def get_form_details(
     form_id: uuid.UUID,
@@ -191,6 +225,29 @@ async def delete_form_endpoint(
 # ==============================================================================
 # Field Operations
 # ==============================================================================
+
+@router.get("/{form_id}/fields", response_model=List[FormFieldResponse])
+async def get_form_fields_by_form_id(
+    form_id: uuid.UUID,
+    is_active: Optional[bool] = Query(None, description="Filter by active status"),
+    current_user: User = Depends(require_roles([RoleNameEnum.SUPER_ADMIN, RoleNameEnum.MANAGER, RoleNameEnum.EMPLOYEE])),
+    db: AsyncSession = Depends(get_db),
+):
+    """Retrieves ordered fields for a specific form by form_id."""
+    fields = await list_fields_by_form_id(db, form_id, is_active=is_active)
+    return [FormFieldResponse.model_validate(f) for f in fields]
+
+
+@router.get("/fields/{field_id}", response_model=FormFieldResponse)
+async def get_single_field_by_id(
+    field_id: uuid.UUID,
+    current_user: User = Depends(require_roles([RoleNameEnum.SUPER_ADMIN, RoleNameEnum.MANAGER, RoleNameEnum.EMPLOYEE])),
+    db: AsyncSession = Depends(get_db),
+):
+    """Retrieves a single form field by field_id."""
+    field = await get_field_by_id(db, field_id)
+    return FormFieldResponse.model_validate(field)
+
 
 @router.post("/{form_id}/fields", response_model=FormFieldResponse, status_code=status.HTTP_201_CREATED)
 async def add_new_field(

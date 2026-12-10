@@ -29,6 +29,7 @@ FIELD_TYPE_TO_SQL: Dict[str, str] = {
     "date": "DATE",
     "boolean": "BOOLEAN",
     "multiselect": "JSONB",
+    "checkbox": "JSONB",
 }
 
 

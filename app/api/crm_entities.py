@@ -132,9 +132,10 @@ async def _list_domain_records(
     serializer: Callable[[TModel], Any],
     page: int,
     limit: int,
+    scope_to_user: bool = True,
 ) -> PaginatedDomainListResponse:
     filters: List[Any] = [model_cls.is_deleted == False, *extra_filters]
-    if not _is_privileged(current_user):
+    if scope_to_user and not _is_privileged(current_user):
         filters.append(
             or_(
                 model_cls.submitted_by == current_user.id,
@@ -170,6 +171,7 @@ async def _get_domain_record(
     current_user: User,
     serializer: Callable[[TModel], Any],
     label: str,
+    scope_to_user: bool = True,
 ) -> Any:
     stmt = select(model_cls).where((model_cls.id == record_id) & (model_cls.is_deleted == False))
     rec = (await db.execute(stmt)).scalar_one_or_none()
@@ -178,7 +180,7 @@ async def _get_domain_record(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"{label} '{record_id}' was not found.",
         )
-    if not _is_privileged(current_user):
+    if scope_to_user and not _is_privileged(current_user):
         if rec.submitted_by != current_user.id and rec.assigned_to != current_user.id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -275,7 +277,16 @@ async def list_projects(
                 Project.sub_location.ilike(term),
             )
         )
-    return await _list_domain_records(db, Project, current_user, filters, _serialize_project, page, limit)
+    return await _list_domain_records(
+        db,
+        Project,
+        current_user,
+        filters,
+        _serialize_project,
+        page,
+        limit,
+        scope_to_user=False,
+    )
 
 
 @router.get("/projects/{project_id}", response_model=ProjectResponse, summary="Get single residential project")
@@ -284,7 +295,15 @@ async def get_project_by_id(
     current_user: User = Depends(require_roles(ALL_CRM_ROLES)),
     db: AsyncSession = Depends(get_db),
 ):
-    return await _get_domain_record(db, Project, project_id, current_user, _serialize_project, "Project")
+    return await _get_domain_record(
+        db,
+        Project,
+        project_id,
+        current_user,
+        _serialize_project,
+        "Project",
+        scope_to_user=False,
+    )
 
 
 # ==============================================================================

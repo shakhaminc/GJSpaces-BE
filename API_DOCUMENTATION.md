@@ -43,6 +43,9 @@ On server startup, the database automatically initializes the default roles and 
 | `POST` | `/auth/login` | Public | Step 1: Verify credentials & send 6-digit OTP to email |
 | `POST` | `/auth/verify-otp` | Public | Step 2: Verify OTP & receive JWT access token |
 | `POST` | `/auth/resend-otp` | Public | Resend fresh 6-digit OTP to email |
+| `POST` | `/auth/forgot-password` | Public | Generate password reset token and email reset link |
+| `GET` | `/auth/reset-password/validate` | Public | Validate a password reset token |
+| `POST` | `/auth/reset-password` | Public | Reset password using a valid reset token |
 | `GET` | `/me` (or `/auth/me`) | Super Admin, Manager, Employee | Retrieve own profile (clean profile details) |
 | `GET` | `/users/roles` | Super Admin, Manager | List master roles (`id` and `role_name` only) |
 | `POST` | `/users` | Super Admin | Create Manager or Employee (auto-emails credentials) |
@@ -76,6 +79,8 @@ On server startup, the database automatically initializes the default roles and 
 | `GET` | `/forms/{form_id}` | Super Admin, Manager, Employee | Get form structure with ordered fields |
 | `PUT` | `/forms/{form_id}` | Super Admin | Update form title, description, or status |
 | `DELETE` | `/forms/{form_id}` | Super Admin | Soft delete a form and its fields |
+| `GET` | `/forms/{form_id}/fields` | Super Admin, Manager, Employee | List ordered fields for a form by `form_id` |
+| `GET` | `/forms/fields/{field_id}` | Super Admin, Manager, Employee | Get a single form field by `field_id` |
 | `POST` | `/forms/{form_id}/fields` | Super Admin | Add a field to a form |
 | `PUT` | `/forms/fields/{field_id}` | Super Admin | Update field properties (name, type, options, etc.) |
 | `DELETE` | `/forms/fields/{field_id}` | Super Admin | Soft delete a field |
@@ -106,8 +111,8 @@ On server startup, the database automatically initializes the default roles and 
 | `PATCH` | `/enquiries/loan/{enquiry_id}/status` | Super Admin | Update Loan enquiry status |
 | `GET` | `/leads` | Super Admin, Manager, Employee | List leads from `leads` table (Employees: own submitted or assigned only) |
 | `GET` | `/leads/{lead_id}` | Super Admin, Manager, Employee | Get single lead record from `leads` |
-| `GET` | `/projects` | Super Admin, Manager, Employee | List residential projects from `projects` |
-| `GET` | `/projects/{project_id}` | Super Admin, Manager, Employee | Get single residential project from `projects` |
+| `GET` | `/projects` | Super Admin, Manager, Employee | List all residential projects from `projects` |
+| `GET` | `/projects/{project_id}` | Super Admin, Manager, Employee | Get single residential project from `projects` (all employees allowed) |
 | `GET` | `/plottings` | Super Admin, Manager, Employee | List plotting projects from `plottings` |
 | `GET` | `/plottings/{plotting_id}` | Super Admin, Manager, Employee | Get single plotting project from `plottings` |
 | `GET` | `/commercial-projects` | Super Admin, Manager, Employee | List commercial projects from `commercial_projects` |
@@ -192,7 +197,13 @@ Uptime health check endpoint.
 ```
 
 **Common Error Responses:**
-- `401 Unauthorized`:
+- `401 Unauthorized` (unregistered email):
+  ```json
+  {
+    "detail": "Email address is not registered. Please register first."
+  }
+  ```
+- `401 Unauthorized` (wrong password):
   ```json
   {
     "detail": "Incorrect email or password."
@@ -306,6 +317,62 @@ curl -X POST "http://localhost:8000/auth/resend-otp" \
 
 ---
 
+#### `POST /auth/forgot-password`
+Generates a single-use password reset token (valid for 15 minutes) and emails a reset link to the user's registered email address.
+
+- **Access:** Public
+- **Request Body:**
+```json
+{
+  "email": "employee@gjspaces.com"
+}
+```
+- **Response `200 OK`:**
+```json
+{
+  "message": "Password reset link has been sent to your registered email (employee@gjspaces.com).",
+  "email": "employee@gjspaces.com",
+  "reset_link_sent": true
+}
+```
+
+---
+
+#### `GET /auth/reset-password/validate?token=<reset_token>`
+Verifies whether a password reset token is valid, unused, and unexpired.
+- **Access:** Public
+- **Response `200 OK`:**
+```json
+{
+  "valid": true,
+  "email": "employee@gjspaces.com",
+  "message": "Password reset token is valid."
+}
+```
+
+---
+
+#### `POST /auth/reset-password`
+Resets the user's password using a valid single-use reset token.
+- **Access:** Public
+- **Request Body:**
+```json
+{
+  "token": "<reset_token_from_email>",
+  "new_password": "NewSecurePassword123!",
+  "confirm_password": "NewSecurePassword123!"
+}
+```
+- **Response `200 OK`:**
+```json
+{
+  "message": "Password has been reset successfully. You can now log in with your new password.",
+  "email": "employee@gjspaces.com"
+}
+```
+
+---
+
 #### `GET /me` (or `GET /auth/me`)
 Retrieves the logged-in user's profile information. Both URLs (`/me` and `/auth/me`) are supported.
 
@@ -391,14 +458,14 @@ Super Admin endpoint to create new Managers or Employees.
   - `Content-Type: application/json`
   - `Authorization: Bearer <access_token>`
 - **Request Body Fields:**
-  - `first_name` (string, required): User's first name.
-  - `last_name` (string, optional): User's last name.
-  - `email` (string, required): Unique email address.
-  - `contact_number` (string, required): Unique contact phone number.
+  - `first_name` (string, required): Letters, spaces, dots, apostrophes, or hyphens only (must start with a letter).
+  - `last_name` (string, optional): Letters, spaces, dots, apostrophes, or hyphens only.
+  - `email` (string, required): Valid unique email address (case-insensitive; reusable after user soft-deletion).
+  - `contact_number` (string, required): Strictly 10-digit numeric phone number (reusable after user soft-deletion).
   - `password` (string, required, min 6 chars): Password.
   - `role_id` (integer, optional, default: `3`): `2` for Manager, `3` for Employee.
   - `role_name` (string, optional): Alternatively pass `"Manager"` or `"Employee"`.
-  - `status` (string, optional, default: `"active"`): Defaults to `"active"`.
+  - `status` (string, optional, default: `"active"`): `"active"` or `"inactive"`.
 
 **Sample Request Body (Creating a Manager):**
 ```json
@@ -406,7 +473,7 @@ Super Admin endpoint to create new Managers or Employees.
   "first_name": "Rajesh",
   "last_name": "Kumar",
   "email": "rajesh.kumar@gjspaces.com",
-  "contact_number": "+919876543210",
+  "contact_number": "9876543210",
   "password": "SecurePassword123!",
   "role_id": 2
 }
@@ -418,7 +485,7 @@ Super Admin endpoint to create new Managers or Employees.
   "first_name": "Priya",
   "last_name": "Sharma",
   "email": "priya.sharma@gjspaces.com",
-  "contact_number": "+919876543211",
+  "contact_number": "9876543211",
   "password": "SecurePassword123!"
 }
 ```
@@ -431,7 +498,7 @@ Super Admin endpoint to create new Managers or Employees.
   "first_name": "Rajesh",
   "last_name": "Kumar",
   "email": "rajesh.kumar@gjspaces.com",
-  "contact_number": "+919876543210",
+  "contact_number": "9876543210",
   "role_name": "Manager",
   "status": "active"
 }
@@ -1212,8 +1279,29 @@ Soft deletes a form and all associated fields.
 
 ---
 
+### `GET /forms/{form_id}/fields`
+Retrieves ordered non-deleted fields for a specific form.
+
+- **Access:** `Super Admin`, `Manager`, `Employee`
+- **Query Params:** `is_active` (`true`/`false`, optional)
+
+---
+
+### `GET /forms/fields/{field_id}`
+Retrieves a single form field by `field_id`.
+
+- **Access:** `Super Admin`, `Manager`, `Employee`
+
+---
+
 ### `POST /forms/{form_id}/fields`
 Adds a new field to an existing form.
+- **Validation Rules:**
+  - `field_name`: Required, non-empty, unique within the form (`409` on duplicate), max `255` characters, meaningful text required.
+  - `field_type`: Allowed values: `text`, `textarea`, `number`, `select`, `multiselect`, `radio`, `date`, `boolean`, `phone`, `email`, `checkbox`.
+  - `options`: At least one non-empty option is required when `field_type` is `select`, `multiselect`, or `radio`.
+  - `display_order`: Integer `>= 0` (`0` auto-appends to end).
+  - `is_required`, `is_active`: Strictly JSON boolean (`true`/`false`).
 
 - **Access:** `Super Admin` only
 
@@ -1232,7 +1320,7 @@ Adds a new field to an existing form.
 ---
 
 ### `PUT /forms/fields/{field_id}`
-Updates a field's properties.
+Updates a field's properties (enforces non-empty unique `field_name`, valid `field_type`, non-empty `options` for choice types, `display_order >= 0`, and strict booleans).
 
 - **Access:** `Super Admin` only
 
@@ -1255,7 +1343,7 @@ Soft deletes a specific field.
 ---
 
 ### `PUT /forms/{form_id}/reorder-fields`
-Bulk updates the display order of fields in a form.
+Bulk updates the display order of fields in a form. *(Canonical path is `/reorder-fields`, not `/recorder-fields`.)*
 
 - **Access:** `Super Admin` only
 
@@ -1621,7 +1709,7 @@ Every form submission (`POST /crm/submissions`, `PUT /crm/submissions/{submissio
 | `loan_form` | `loans` | `GET /loans`, `GET /loans/{loan_id}` |
 | `<custom_type>` | `custom_<custom_type>` (auto-created + auto-altered) | `GET /crm/records/{form_type}`, `GET /crm/records/{form_type}/{record_id}` |
 
-**RBAC Scoping:** `Super Admin` and `Manager` can list and inspect all non-deleted records. `Employee` can only list and inspect records where `submitted_by` or `assigned_to` matches their user ID (`403 Forbidden` otherwise).
+**RBAC Scoping:** `Super Admin` and `Manager` can list and inspect all non-deleted records across every table. `Employee` can view **all** residential projects via `GET /projects` and `GET /projects/{project_id}`; on `/leads`, `/plottings`, `/commercial-projects`, `/loans`, and `/crm/records/{form_type}`, `Employee` can only list and inspect records where `submitted_by` or `assigned_to` matches their user ID (`403 Forbidden` otherwise).
 
 ---
 

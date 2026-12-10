@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     # Application Info (required in .env)
     PROJECT_NAME: str
     BASE_URL: str
+    FRONTEND_URL: Optional[str] = None
     ENVIRONMENT: str
     DEBUG: bool
 

@@ -1,8 +1,10 @@
 from typing import TYPE_CHECKING, List, Optional
 from sqlalchemy import (
     ForeignKey,
+    Index,
     Integer,
     String,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -25,6 +27,20 @@ class Role(Base, TimestampMixin, SoftDeleteMixin):
 
 class User(Base, UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin):
     __tablename__ = "users"
+    __table_args__ = (
+        Index(
+            "uq_users_email_active",
+            text("LOWER(email)"),
+            unique=True,
+            postgresql_where=text("is_deleted = false"),
+        ),
+        Index(
+            "uq_users_contact_active",
+            "contact_number",
+            unique=True,
+            postgresql_where=text("is_deleted = false"),
+        ),
+    )
 
     role_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("roles.id", ondelete="RESTRICT"), nullable=False, index=True
@@ -32,8 +48,8 @@ class User(Base, UUIDPrimaryKeyMixin, TimestampMixin, SoftDeleteMixin):
     first_name: Mapped[str] = mapped_column(String(100), nullable=False)
     last_name: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     password: Mapped[str] = mapped_column(String(255), nullable=False)
-    email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False, index=True)
-    contact_number: Mapped[str] = mapped_column(String(20), unique=True, nullable=False, index=True)
+    email: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    contact_number: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
     status: Mapped[str] = mapped_column(String(20), default="active", nullable=False)
 
     # Relationship to role (Many-to-One)

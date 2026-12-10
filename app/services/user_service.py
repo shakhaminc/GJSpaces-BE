@@ -1,7 +1,8 @@
 import uuid
-from typing import Optional
+from typing import Optional, Tuple
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -37,25 +38,43 @@ def serialize_user_me(user: User) -> UserMeResponse:
     )
 
 
-async def authenticate_user(
-    db: AsyncSession, email_or_contact: str, password: str
+async def find_active_user_by_identifier(
+    db: AsyncSession, email_or_contact: str
 ) -> Optional[User]:
-    """Validates user credentials against email or contact number."""
+    """Finds a non-deleted user by case-insensitive email or contact number."""
+    cleaned = email_or_contact.strip()
     stmt = (
         select(User)
         .where(
-            ((User.email == email_or_contact) | (User.contact_number == email_or_contact))
+            (
+                (func.lower(User.email) == cleaned.lower())
+                | (User.contact_number == cleaned)
+            )
             & (User.is_deleted == False)
         )
         .options(selectinload(User.role))
     )
     result = await db.execute(stmt)
-    user = result.scalar_one_or_none()
+    return result.scalar_one_or_none()
 
+
+async def authenticate_user_with_reason(
+    db: AsyncSession, email_or_contact: str, password: str
+) -> Tuple[Optional[User], Optional[str]]:
+    """Validates credentials and returns (user, failure_reason) where reason is 'not_found' or 'invalid_password'."""
+    user = await find_active_user_by_identifier(db, email_or_contact)
     if not user:
-        return None
+        return None, "not_found"
     if not verify_password(password, user.password):
-        return None
+        return None, "invalid_password"
+    return user, None
+
+
+async def authenticate_user(
+    db: AsyncSession, email_or_contact: str, password: str
+) -> Optional[User]:
+    """Validates user credentials against email or contact number."""
+    user, _ = await authenticate_user_with_reason(db, email_or_contact, password)
     return user
 
 
@@ -63,15 +82,20 @@ async def create_user_with_role(
     db: AsyncSession, user_in: UserCreate
 ) -> User:
     """Creates a new user and assigns the selected or default role."""
-    # Check duplicate email or contact number
+    normalized_email = str(user_in.email).strip().lower()
+
+    # Check duplicate email or contact number among active (non-deleted) users
     dup_stmt = select(User).where(
-        ((User.email == user_in.email) | (User.contact_number == user_in.contact_number))
+        (
+            (func.lower(User.email) == normalized_email)
+            | (User.contact_number == user_in.contact_number)
+        )
         & (User.is_deleted == False)
     )
     existing_user = (await db.execute(dup_stmt)).scalar_one_or_none()
     if existing_user:
-        if existing_user.email == user_in.email:
-            detail = f"Email '{user_in.email}' is already registered."
+        if existing_user.email.lower() == normalized_email:
+            detail = f"Email '{normalized_email}' is already registered."
         else:
             detail = f"Contact number '{user_in.contact_number}' is already registered."
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
@@ -120,13 +144,20 @@ async def create_user_with_role(
         first_name=user_in.first_name,
         last_name=user_in.last_name,
         password=get_password_hash(user_in.password),
-        email=user_in.email,
+        email=normalized_email,
         contact_number=user_in.contact_number,
         status=user_in.status or "active",
         is_deleted=False,
     )
     db.add(new_user)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An active user with this email or contact number already exists.",
+        )
 
     # Reload with role relationship
     stmt = select(User).where(User.id == new_user.id).options(selectinload(User.role))

@@ -12,7 +12,7 @@ from app.models.crm_entities import (
 from app.models.enquiry import ConsultationEnquiry, LoanEnquiry
 from app.models.form import Form, FormField, FormType
 from app.models.lead_config import LeadCategory, LeadSource, LeadStatus
-from app.models.otp import UserOTP
+from app.models.otp import PasswordResetToken, UserOTP
 from app.models.raw_lead import RawLead, RawLeadBatch
 from app.models.submission import FormSubmission, FormSubmissionValue
 from app.models.user import Role, User
@@ -29,6 +29,7 @@ __all__ = [
     "LeadCategory",
     "LeadStatus",
     "UserOTP",
+    "PasswordResetToken",
     "Form",
     "FormField",
     "FormType",

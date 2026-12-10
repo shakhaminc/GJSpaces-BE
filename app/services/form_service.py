@@ -9,6 +9,8 @@ from sqlalchemy.orm import selectinload
 
 from app.models.form import Form, FormField, FormType
 from app.schemas.form import (
+    CHOICE_FIELD_TYPES,
+    FieldTypeEnum,
     FormCreate,
     FormFieldCreate,
     FormFieldReorderItem,
@@ -343,6 +345,15 @@ async def delete_form(db: AsyncSession, form_id: uuid.UUID) -> bool:
 async def add_field_to_form(db: AsyncSession, form_id: uuid.UUID, field_in: FormFieldCreate) -> FormField:
     """Adds a new field to a form. If display_order is 0, appends to the end."""
     form = await get_form_by_id(db, form_id)
+    clean_name = field_in.field_name.strip()
+
+    # Enforce unique field_name within the same active form
+    for existing_fld in form.fields:
+        if not existing_fld.is_deleted and existing_fld.field_name.strip().lower() == clean_name.lower():
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"A field named '{clean_name}' already exists in this form.",
+            )
 
     # Determine display order if not explicitly set
     display_order = field_in.display_order
@@ -350,11 +361,17 @@ async def add_field_to_form(db: AsyncSession, form_id: uuid.UUID, field_in: Form
         max_order = max(fld.display_order for fld in form.fields)
         display_order = max_order + 1
 
+    ftype_str = (
+        field_in.field_type.value
+        if isinstance(field_in.field_type, FieldTypeEnum)
+        else str(field_in.field_type)
+    ).strip().lower()
+
     field = FormField(
         id=uuid.uuid4(),
         form_id=form.id,
-        field_name=field_in.field_name.strip(),
-        field_type=field_in.field_type.strip().lower(),
+        field_name=clean_name,
+        field_type=ftype_str,
         is_required=field_in.is_required,
         display_order=display_order,
         options=field_in.options,
@@ -365,6 +382,18 @@ async def add_field_to_form(db: AsyncSession, form_id: uuid.UUID, field_in: Form
     await ensure_dynamic_column_for_field(db, form.form_type_obj, field)
     await db.commit()
     return await get_field_by_id(db, field.id)
+
+
+async def list_fields_by_form_id(
+    db: AsyncSession,
+    form_id: uuid.UUID,
+    is_active: Optional[bool] = None,
+) -> List[FormField]:
+    """Retrieves all non-deleted fields for a form ordered by display_order."""
+    form = await get_form_by_id(db, form_id)
+    if is_active is not None:
+        return [fld for fld in form.fields if fld.is_active == is_active]
+    return list(form.fields)
 
 
 async def get_field_by_id(db: AsyncSession, field_id: uuid.UUID) -> FormField:
@@ -385,14 +414,40 @@ async def update_field(db: AsyncSession, field_id: uuid.UUID, field_in: FormFiel
     field = await get_field_by_id(db, field_id)
 
     if field_in.field_name is not None:
-        field.field_name = field_in.field_name.strip()
-    if field_in.field_type is not None:
-        field.field_type = field_in.field_type.strip().lower()
+        clean_name = field_in.field_name.strip()
+        dup_stmt = select(FormField).where(
+            (FormField.form_id == field.form_id)
+            & (FormField.id != field_id)
+            & (FormField.is_deleted == False)
+            & (func.lower(FormField.field_name) == clean_name.lower())
+        )
+        if (await db.execute(dup_stmt)).scalar_one_or_none():
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Another field named '{clean_name}' already exists in this form.",
+            )
+        field.field_name = clean_name
+
+    new_type = (
+        field_in.field_type.value
+        if isinstance(field_in.field_type, FieldTypeEnum)
+        else field_in.field_type
+    )
+    effective_type = (new_type or field.field_type).strip().lower()
+    effective_options = field_in.options if "options" in field_in.model_fields_set else field.options
+    if effective_type in CHOICE_FIELD_TYPES and (not effective_options or len(effective_options) == 0):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"At least one non-empty option is required when field_type is '{effective_type}'.",
+        )
+
+    if new_type is not None:
+        field.field_type = effective_type
     if field_in.is_required is not None:
         field.is_required = field_in.is_required
     if field_in.display_order is not None:
         field.display_order = field_in.display_order
-    if field_in.options is not None:
+    if "options" in field_in.model_fields_set:
         field.options = field_in.options
     if field_in.is_active is not None:
         field.is_active = field_in.is_active

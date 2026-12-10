@@ -316,3 +316,51 @@ async def send_enquiry_client_confirmation_email(
         f"Our team will contact you shortly.\nGJ Spaces"
     )
     return await send_email(to_email, subject, html_body, text_body)
+
+
+async def send_password_reset_email(
+    to_email: str,
+    recipient_name: str,
+    reset_link: str,
+    expire_minutes: int = 15,
+) -> bool:
+    """Sends a password reset link email with expiry instructions."""
+    subject = "Reset your GJ Spaces CRM password"
+    safe_name = html.escape(recipient_name or "User")
+    safe_link = html.escape(reset_link)
+    html_content = f"""
+    <!DOCTYPE html>
+    <html>
+    <head><meta charset="utf-8"><title>Reset Your Password</title></head>
+    <body style="font-family:'Segoe UI',Tahoma,Geneva,Verdana,sans-serif;background:#f4f6f9;margin:0;padding:20px;color:#333;">
+      <div style="max-width:540px;margin:0 auto;background:#ffffff;border-radius:8px;overflow:hidden;border:1px solid #e1e8ed;">
+        <div style="background:#0f172a;color:#ffffff;padding:24px;text-align:center;">
+          <h1 style="margin:0;font-size:20px;">GJ Spaces CRM</h1>
+        </div>
+        <div style="padding:28px 24px;">
+          <p>Hello <strong>{safe_name}</strong>,</p>
+          <p>We received a request to reset your password. Click the button below to choose a new password:</p>
+          <p style="text-align:center;margin:24px 0;">
+            <a href="{safe_link}" style="display:inline-block;background:#0f172a;color:#ffffff;padding:12px 24px;border-radius:6px;text-decoration:none;font-weight:600;">
+              Reset Password
+            </a>
+          </p>
+          <p style="font-size:13px;color:#64748b;">Or copy and paste this link into your browser:<br>{safe_link}</p>
+          <p style="font-size:13px;color:#64748b;">This link expires in <strong>{expire_minutes} minutes</strong>. If you did not request a password reset, you can safely ignore this email.</p>
+        </div>
+        <div style="text-align:center;font-size:12px;color:#94a3b8;padding:14px;border-top:1px solid #f1f5f9;">
+          &copy; 2026 GJ Spaces CRM. All rights reserved.
+        </div>
+      </div>
+    </body>
+    </html>
+    """
+    text_content = (
+        f"Hello {recipient_name},\n\n"
+        f"We received a request to reset your GJ Spaces CRM password.\n"
+        f"Open the link below to set a new password (expires in {expire_minutes} minutes):\n"
+        f"{reset_link}\n\n"
+        f"If you did not request this, please ignore this email.\n"
+        f"GJ Spaces CRM"
+    )
+    return await send_email(to_email, subject, html_content, text_content)
