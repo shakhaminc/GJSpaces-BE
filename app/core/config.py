@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     # Application Info (required in .env)
     PROJECT_NAME: str
     BASE_URL: str
+    FRONTEND_URL: Optional[str] = None
     ENVIRONMENT: str
     DEBUG: bool
 
@@ -31,6 +32,7 @@ class Settings(BaseSettings):
     SMTP_PASSWORD: Optional[str] = None
     FROM_EMAIL: Optional[str] = None
     TO_EMAIL: Optional[str] = None
+    LOAN_ENQUIRY_EMAIL: Optional[str] = None
     FROM_NAME: Optional[str] = None
 
     # Security & JWT (required in .env)

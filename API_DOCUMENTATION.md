@@ -43,6 +43,9 @@ On server startup, the database automatically initializes the default roles and 
 | `POST` | `/auth/login` | Public | Step 1: Verify credentials & send 6-digit OTP to email |
 | `POST` | `/auth/verify-otp` | Public | Step 2: Verify OTP & receive JWT access token |
 | `POST` | `/auth/resend-otp` | Public | Resend fresh 6-digit OTP to email |
+| `POST` | `/auth/forgot-password` | Public | Generate password reset token and email reset link |
+| `GET` | `/auth/reset-password/validate` | Public | Validate a password reset token |
+| `POST` | `/auth/reset-password` | Public | Reset password using a valid reset token |
 | `GET` | `/me` (or `/auth/me`) | Super Admin, Manager, Employee | Retrieve own profile (clean profile details) |
 | `GET` | `/users/roles` | Super Admin, Manager | List master roles (`id` and `role_name` only) |
 | `POST` | `/users` | Super Admin | Create Manager or Employee (auto-emails credentials) |
@@ -67,15 +70,57 @@ On server startup, the database automatically initializes the default roles and 
 | `GET` | `/lead-statuses` | Super Admin | List all active lead statuses |
 | `PUT` | `/lead-statuses/{id}` | Super Admin | Update lead status name/description |
 | `DELETE` | `/lead-statuses/{id}` | Super Admin | Soft delete lead status |
-| `POST` | `/forms` | Super Admin | Create a new configurable form |
+| `GET` | `/forms/types` | Super Admin, Manager, Employee | List active form types |
+| `POST` | `/forms/types` | Super Admin | Create a new form type |
+| `PUT` | `/forms/types/{type_id}` | Super Admin | Update a form type |
+| `DELETE` | `/forms/types/{type_id}` | Super Admin | Soft delete a custom form type |
+| `POST` | `/forms` | Super Admin | Create a new configurable form (requires `form_type`) |
 | `GET` | `/forms` | Super Admin, Manager, Employee | List all active forms (with field count) |
 | `GET` | `/forms/{form_id}` | Super Admin, Manager, Employee | Get form structure with ordered fields |
 | `PUT` | `/forms/{form_id}` | Super Admin | Update form title, description, or status |
 | `DELETE` | `/forms/{form_id}` | Super Admin | Soft delete a form and its fields |
+| `GET` | `/forms/{form_id}/fields` | Super Admin, Manager, Employee | List ordered fields for a form by `form_id` |
+| `GET` | `/forms/fields/{field_id}` | Super Admin, Manager, Employee | Get a single form field by `field_id` |
 | `POST` | `/forms/{form_id}/fields` | Super Admin | Add a field to a form |
 | `PUT` | `/forms/fields/{field_id}` | Super Admin | Update field properties (name, type, options, etc.) |
 | `DELETE` | `/forms/fields/{field_id}` | Super Admin | Soft delete a field |
 | `PUT` | `/forms/{form_id}/reorder-fields` | Super Admin | Bulk reorder fields in a form |
+| `GET` | `/crm/submissions/check-duplicate` | Super Admin, Manager, Employee | Check if a phone number already exists in CRM |
+| `POST` | `/crm/submissions` | Super Admin, Manager, Employee | Submit form data into CRM (or override/add_new on duplicate phone) |
+| `GET` | `/crm/submissions` | Super Admin, Manager, Employee | List CRM submissions (Employees see own created or assigned only) |
+| `GET` | `/crm/submissions/{submission_id}` | Super Admin, Manager, Employee | Get full submission details (Employees: own/assigned only) |
+| `PUT` | `/crm/submissions/{submission_id}` | Super Admin, Manager, Employee | Edit submitted form values (Employees: own/assigned only) |
+| `DELETE` | `/crm/submissions/{submission_id}` | Super Admin | Soft delete a CRM submission |
+| `POST` | `/raw-leads/import` | Super Admin, Manager | Import raw leads CSV into a `pending_review` batch |
+| `GET` | `/raw-leads/batches` | Super Admin, Manager | List CSV import batches |
+| `GET` | `/raw-leads/batches/{batch_id}/review` | Super Admin, Manager | Review proposed assignments & leads in a batch |
+| `PATCH` | `/raw-leads/batches/{batch_id}/assignments` | Super Admin, Manager | Modify batch assignments during review |
+| `POST` | `/raw-leads/batches/{batch_id}/confirm` | Super Admin, Manager | Confirm batch assignments & release to Employees |
+| `PATCH` | `/raw-leads/assign` | Super Admin, Manager | Bulk assign or reassign raw leads |
+| `GET` | `/raw-leads` | Super Admin, Manager, Employee | List raw leads (Employees: confirmed assigned leads only) |
+| `GET` | `/raw-leads/{lead_id}` | Super Admin, Manager, Employee | Get raw lead details (Employees: confirmed assigned only) |
+| `PATCH` | `/raw-leads/{lead_id}/status` | Super Admin, Manager, Employee | Update calling status and remarks |
+| `DELETE` | `/raw-leads/{lead_id}` | Super Admin | Soft delete a raw lead |
+| `POST` | `/enquiries/consultation` | Public | Submit a Real Estate Consultation enquiry |
+| `POST` | `/enquiries/loan` | Public | Submit a Loan enquiry |
+| `GET` | `/enquiries/consultation` | Super Admin | List Real Estate Consultation enquiries (paginated & filtered) |
+| `GET` | `/enquiries/consultation/{enquiry_id}` | Super Admin | Get a single Consultation enquiry by UUID |
+| `PATCH` | `/enquiries/consultation/{enquiry_id}/status` | Super Admin | Update Consultation enquiry status |
+| `GET` | `/enquiries/loan` | Super Admin | List Loan enquiries (paginated & filtered) |
+| `GET` | `/enquiries/loan/{enquiry_id}` | Super Admin | Get a single Loan enquiry by UUID |
+| `PATCH` | `/enquiries/loan/{enquiry_id}/status` | Super Admin | Update Loan enquiry status |
+| `GET` | `/leads` | Super Admin, Manager, Employee | List leads from `leads` table (Employees: own submitted or assigned only) |
+| `GET` | `/leads/{lead_id}` | Super Admin, Manager, Employee | Get single lead record from `leads` |
+| `GET` | `/projects` | Super Admin, Manager, Employee | List all residential projects from `projects` |
+| `GET` | `/projects/{project_id}` | Super Admin, Manager, Employee | Get single residential project from `projects` (all employees allowed) |
+| `GET` | `/plottings` | Super Admin, Manager, Employee | List plotting projects from `plottings` |
+| `GET` | `/plottings/{plotting_id}` | Super Admin, Manager, Employee | Get single plotting project from `plottings` |
+| `GET` | `/commercial-projects` | Super Admin, Manager, Employee | List commercial projects from `commercial_projects` |
+| `GET` | `/commercial-projects/{project_id}` | Super Admin, Manager, Employee | Get single commercial project from `commercial_projects` |
+| `GET` | `/loans` | Super Admin, Manager, Employee | List loan records from `loans` |
+| `GET` | `/loans/{loan_id}` | Super Admin, Manager, Employee | Get single loan record from `loans` |
+| `GET` | `/crm/records/{form_type}` | Super Admin, Manager, Employee | List records from a dynamically generated `custom_<form_type>` table |
+| `GET` | `/crm/records/{form_type}/{record_id}` | Super Admin, Manager, Employee | Get a single record from a dynamically generated `custom_<form_type>` table |
 
 ---
 
@@ -152,7 +197,13 @@ Uptime health check endpoint.
 ```
 
 **Common Error Responses:**
-- `401 Unauthorized`:
+- `401 Unauthorized` (unregistered email):
+  ```json
+  {
+    "detail": "Email address is not registered. Please register first."
+  }
+  ```
+- `401 Unauthorized` (wrong password):
   ```json
   {
     "detail": "Incorrect email or password."
@@ -266,6 +317,62 @@ curl -X POST "http://localhost:8000/auth/resend-otp" \
 
 ---
 
+#### `POST /auth/forgot-password`
+Generates a single-use password reset token (valid for 15 minutes) and emails a reset link to the user's registered email address.
+
+- **Access:** Public
+- **Request Body:**
+```json
+{
+  "email": "employee@gjspaces.com"
+}
+```
+- **Response `200 OK`:**
+```json
+{
+  "message": "Password reset link has been sent to your registered email (employee@gjspaces.com).",
+  "email": "employee@gjspaces.com",
+  "reset_link_sent": true
+}
+```
+
+---
+
+#### `GET /auth/reset-password/validate?token=<reset_token>`
+Verifies whether a password reset token is valid, unused, and unexpired.
+- **Access:** Public
+- **Response `200 OK`:**
+```json
+{
+  "valid": true,
+  "email": "employee@gjspaces.com",
+  "message": "Password reset token is valid."
+}
+```
+
+---
+
+#### `POST /auth/reset-password`
+Resets the user's password using a valid single-use reset token.
+- **Access:** Public
+- **Request Body:**
+```json
+{
+  "token": "<reset_token_from_email>",
+  "new_password": "NewSecurePassword123!",
+  "confirm_password": "NewSecurePassword123!"
+}
+```
+- **Response `200 OK`:**
+```json
+{
+  "message": "Password has been reset successfully. You can now log in with your new password.",
+  "email": "employee@gjspaces.com"
+}
+```
+
+---
+
 #### `GET /me` (or `GET /auth/me`)
 Retrieves the logged-in user's profile information. Both URLs (`/me` and `/auth/me`) are supported.
 
@@ -351,14 +458,14 @@ Super Admin endpoint to create new Managers or Employees.
   - `Content-Type: application/json`
   - `Authorization: Bearer <access_token>`
 - **Request Body Fields:**
-  - `first_name` (string, required): User's first name.
-  - `last_name` (string, optional): User's last name.
-  - `email` (string, required): Unique email address.
-  - `contact_number` (string, required): Unique contact phone number.
+  - `first_name` (string, required): Letters, spaces, dots, apostrophes, or hyphens only (must start with a letter).
+  - `last_name` (string, optional): Letters, spaces, dots, apostrophes, or hyphens only.
+  - `email` (string, required): Valid unique email address (case-insensitive; reusable after user soft-deletion).
+  - `contact_number` (string, required): Strictly 10-digit numeric phone number (reusable after user soft-deletion).
   - `password` (string, required, min 6 chars): Password.
   - `role_id` (integer, optional, default: `3`): `2` for Manager, `3` for Employee.
   - `role_name` (string, optional): Alternatively pass `"Manager"` or `"Employee"`.
-  - `status` (string, optional, default: `"active"`): Defaults to `"active"`.
+  - `status` (string, optional, default: `"active"`): `"active"` or `"inactive"`.
 
 **Sample Request Body (Creating a Manager):**
 ```json
@@ -366,7 +473,7 @@ Super Admin endpoint to create new Managers or Employees.
   "first_name": "Rajesh",
   "last_name": "Kumar",
   "email": "rajesh.kumar@gjspaces.com",
-  "contact_number": "+919876543210",
+  "contact_number": "9876543210",
   "password": "SecurePassword123!",
   "role_id": 2
 }
@@ -378,7 +485,7 @@ Super Admin endpoint to create new Managers or Employees.
   "first_name": "Priya",
   "last_name": "Sharma",
   "email": "priya.sharma@gjspaces.com",
-  "contact_number": "+919876543211",
+  "contact_number": "9876543211",
   "password": "SecurePassword123!"
 }
 ```
@@ -391,7 +498,7 @@ Super Admin endpoint to create new Managers or Employees.
   "first_name": "Rajesh",
   "last_name": "Kumar",
   "email": "rajesh.kumar@gjspaces.com",
-  "contact_number": "+919876543210",
+  "contact_number": "9876543210",
   "role_name": "Manager",
   "status": "active"
 }
@@ -1005,12 +1112,49 @@ curl -s -X GET "http://localhost:8000/attendance" \
 ## 3.6 Configurable Forms (`/forms`)
 
 Provides a dynamic form configuration engine where Super Admin can define, modify, reorder, and soft-delete forms and their fields.
-Pre-seeded with the client's 5 Google Forms:
-1. **Lead Format** (26 fields)
-2. **Project Form** (29 fields)
-3. **Plotting Form** (12 fields)
-4. **Commercial Project Form** (21 fields)
-5. **Loan Format** (9 fields)
+Pre-seeded with the 5 core `FormTypeEnum` types (`lead_form`, `loan_form`, `project_form`, `plotting_form`, `commercial_project_form`) and the client's 5 Google Forms:
+1. **Lead Format** (`lead_form`, 26 fields)
+2. **Project Form** (`project_form`, 29 fields)
+3. **Plotting Form** (`plotting_form`, 12 fields)
+4. **Commercial Project Form** (`commercial_project_form`, 21 fields)
+5. **Loan Format** (`loan_form`, 9 fields)
+
+---
+
+### `GET /forms/types`
+Lists all active form types (`5` core enum types + any custom types created by Super Admin).
+
+- **Access:** `Super Admin`, `Manager`, `Employee`
+- **Query Params:** `is_active` (boolean, optional)
+
+---
+
+### `POST /forms/types`
+Creates a new `form_type` before creating a form of that type.
+
+- **Access:** `Super Admin` only
+
+**Request Body:**
+```json
+{
+  "form_type": "site_visit_form",
+  "is_active": true
+}
+```
+
+---
+
+### `PUT /forms/types/{type_id}`
+Updates a custom `form_type` or toggles `is_active`.
+
+- **Access:** `Super Admin` only
+
+---
+
+### `DELETE /forms/types/{type_id}`
+Soft deletes a custom `form_type` (core enum types and types in use by active forms cannot be deleted).
+
+- **Access:** `Super Admin` only
 
 ---
 
@@ -1018,13 +1162,14 @@ Pre-seeded with the client's 5 Google Forms:
 Retrieves all active configured forms with their active field counts.
 
 - **Access:** `Super Admin`, `Manager`, `Employee`
-- **Query Params:** `is_active` (boolean, optional)
+- **Query Params:** `is_active` (boolean, optional), `form_type` (string, optional)
 
 **Response `200 OK`:**
 ```json
 [
   {
     "id": "5521e888-269f-49dd-a532-f00415468cb9",
+    "form_type": "lead_form",
     "form_title": "Lead Format",
     "description": "Client lead capture form for prospective property buyers",
     "is_active": true,
@@ -1034,6 +1179,7 @@ Retrieves all active configured forms with their active field counts.
   },
   {
     "id": "291bda47-a609-463c-852b-35fbdb1668f4",
+    "form_type": "project_form",
     "form_title": "Project Form",
     "description": "Residential project details and developer registration form",
     "is_active": true,
@@ -1093,13 +1239,14 @@ Retrieves a complete form definition along with all its active fields sorted by 
 ---
 
 ### `POST /forms`
-Creates a new custom form.
+Creates a new custom form. Requires an active `form_type` (create new types first via `POST /forms/types`).
 
 - **Access:** `Super Admin` only
 
 **Request Body:**
 ```json
 {
+  "form_type": "site_visit_form",
   "form_title": "Site Visit Feedback Form",
   "description": "Feedback form collected after customer site visit",
   "is_active": true
@@ -1109,13 +1256,14 @@ Creates a new custom form.
 ---
 
 ### `PUT /forms/{form_id}`
-Updates a form's title, description, or `is_active` status.
+Updates a form's `form_type`, title, description, or `is_active` status.
 
 - **Access:** `Super Admin` only
 
 **Request Body:**
 ```json
 {
+  "form_type": "site_visit_form",
   "form_title": "Updated Site Visit Feedback",
   "description": "Updated description",
   "is_active": true
@@ -1131,8 +1279,29 @@ Soft deletes a form and all associated fields.
 
 ---
 
+### `GET /forms/{form_id}/fields`
+Retrieves ordered non-deleted fields for a specific form.
+
+- **Access:** `Super Admin`, `Manager`, `Employee`
+- **Query Params:** `is_active` (`true`/`false`, optional)
+
+---
+
+### `GET /forms/fields/{field_id}`
+Retrieves a single form field by `field_id`.
+
+- **Access:** `Super Admin`, `Manager`, `Employee`
+
+---
+
 ### `POST /forms/{form_id}/fields`
 Adds a new field to an existing form.
+- **Validation Rules:**
+  - `field_name`: Required, non-empty, unique within the form (`409` on duplicate), max `255` characters, meaningful text required.
+  - `field_type`: Allowed values: `text`, `textarea`, `number`, `select`, `multiselect`, `radio`, `date`, `boolean`, `phone`, `email`, `checkbox`.
+  - `options`: At least one non-empty option is required when `field_type` is `select`, `multiselect`, or `radio`.
+  - `display_order`: Integer `>= 0` (`0` auto-appends to end).
+  - `is_required`, `is_active`: Strictly JSON boolean (`true`/`false`).
 
 - **Access:** `Super Admin` only
 
@@ -1151,7 +1320,7 @@ Adds a new field to an existing form.
 ---
 
 ### `PUT /forms/fields/{field_id}`
-Updates a field's properties.
+Updates a field's properties (enforces non-empty unique `field_name`, valid `field_type`, non-empty `options` for choice types, `display_order >= 0`, and strict booleans).
 
 - **Access:** `Super Admin` only
 
@@ -1174,7 +1343,7 @@ Soft deletes a specific field.
 ---
 
 ### `PUT /forms/{form_id}/reorder-fields`
-Bulk updates the display order of fields in a form.
+Bulk updates the display order of fields in a form. *(Canonical path is `/reorder-fields`, not `/recorder-fields`.)*
 
 - **Access:** `Super Admin` only
 
@@ -1193,3 +1362,394 @@ Bulk updates the display order of fields in a form.
   ]
 }
 ```
+
+---
+
+## 3.7 CRM Form Submissions (`/crm/submissions`)
+
+Allows Employees, Managers, and Super Admins to submit dynamic forms into the CRM, detect and resolve duplicate phone numbers (`override` vs `add_new`), and view or edit submitted data.
+
+### Role Visibility & Editing Rules
+- **Employee:** Sees and edits **only** submissions they created (`submitted_by`) or are assigned to (`assigned_to`), across all form types.
+- **Manager & Super Admin:** Can view and edit all submissions. Only **Super Admin** can soft-delete submissions.
+
+---
+
+### `GET /crm/submissions/check-duplicate`
+Pre-flight check to see if a phone number already exists in CRM.
+
+- **Access:** `Super Admin`, `Manager`, `Employee`
+- **Query Params:** `phone` (string, required, min 7 chars), `form_id` (UUID, optional)
+
+---
+
+### `POST /crm/submissions`
+Validates and saves a dynamic form submission into the database, and dual-syncs the record into its corresponding core domain table (`leads`, `projects`, `plottings`, `commercial_projects`, `loans`) or dynamically created `custom_<form_type>` table.
+
+- **Access:** `Super Admin`, `Manager`, `Employee`
+- **Request Body:**
+  - `form_id` (UUID, required)
+  - `raw_lead_id` (UUID, optional — when provided after an employee's initial call on a confirmed `raw_leads` row, prefills omitted Customer Name / Contact fields from `raw_leads` and marks the raw lead as `converted` with `converted_submission_id` set; no separate `/convert` endpoint needed)
+  - `values` (object mapping `field_id` UUID → answer value, required)
+  - `duplicate_action` (string, optional: `"check"` [default], `"override"`, `"add_new"`)
+  - `override_submission_id` (UUID, optional target when `duplicate_action="override"`)
+
+**Sample Request Body:**
+```json
+{
+  "form_id": "5521e888-269f-49dd-a532-f00415468cb9",
+  "raw_lead_id": "9f1c2d3e-4a5b-6c7d-8e9f-0a1b2c3d4e5f",
+  "values": {
+    "b036ad34-153b-47e7-ab3d-293e931184f7": "Amit Sharma",
+    "c5acfe1a-67c0-4854-b65a-774e3f15441c": "9876543210"
+  },
+  "duplicate_action": "check"
+}
+```
+
+**Response `409 Conflict` (Duplicate Phone Detected when `duplicate_action="check"`):**
+```json
+{
+  "is_duplicate": true,
+  "normalized_phone": "9876543210",
+  "message": "Duplicate phone number detected. Choose 'override' to update existing data or 'add_new' to create a new record.",
+  "prompt_options": ["override", "add_new"],
+  "matches": [
+    {
+      "submission_id": "a1b2c3d4-...",
+      "form_id": "5521e888-...",
+      "form_title": "Lead Format",
+      "primary_name": "Amit Verma",
+      "primary_contact": "9876543210",
+      "submitted_by_name": "Rahul Talwalkar",
+      "assigned_to_name": "Rahul Talwalkar",
+      "can_override": true,
+      "created_at": "2026-11-26T05:30:00Z",
+      "updated_at": "2026-11-26T05:30:00Z"
+    }
+  ]
+}
+```
+- **Response `201 Created`**: Created new submission (`action_taken: "created"`).
+- **Response `200 OK`**: Overrode existing submission (`action_taken: "overridden"`).
+
+---
+
+### `GET /crm/submissions`
+Retrieves paginated CRM submissions scoped by user role.
+
+- **Access:** `Super Admin`, `Manager`, `Employee`
+- **Query Params:** `form_id` (UUID, optional), `form_type` (string, optional), `search` (string, optional), `page` (default `1`), `limit` (default `20`, max `100`).
+
+---
+
+### `GET /crm/submissions/{submission_id}`
+Retrieves full submission details including ordered field values.
+
+- **Access:** `Super Admin`, `Manager`, `Employee` (owner/assignee only)
+
+---
+
+### `PUT /crm/submissions/{submission_id}`
+Edits submitted field values on an existing submission.
+
+- **Access:** `Super Admin`, `Manager`, `Employee` (owner/assignee only)
+
+**Sample Request Body:**
+```json
+{
+  "values": {
+    "b036ad34-153b-47e7-ab3d-293e931184f7": "Amit R. Sharma"
+  }
+}
+```
+
+---
+
+### `DELETE /crm/submissions/{submission_id}`
+Soft deletes a CRM submission.
+
+- **Access:** `Super Admin` only
+
+---
+
+## 3.8 Raw Leads CSV / Excel Import & Assignment (`/raw-leads`)
+
+Allows **Super Admins** and **Managers** to import raw leads from `.csv` or `.xlsx` files (automatically distributed `round_robin` by default), review and adjust employee assignments while the batch is in `pending_review`, and confirm the batch so assigned Employees can start calling.
+
+### Workflow
+1. **`POST /raw-leads/import`** — Upload `.csv` or `.xlsx` (`multipart/form-data`). Creates a batch with `assignment_status: "pending_review"`. Employees **cannot** see these leads yet.
+2. **`GET /raw-leads/batches/{batch_id}/review`** — Inspect per-employee assignment counts and paginated leads in the batch.
+3. **`PATCH /raw-leads/batches/{batch_id}/assignments`** — Adjust individual lead assignments, transfer leads from one employee to another, or re-distribute round-robin.
+4. **`POST /raw-leads/batches/{batch_id}/confirm`** — Marks the batch as `confirmed` and releases assigned leads to Employees in `GET /raw-leads`.
+
+---
+
+### `POST /raw-leads/import`
+- **Access:** `Super Admin`, `Manager`
+- **Content-Type:** `multipart/form-data`
+- **Form Fields:**
+  - `file` (required `.csv` or `.xlsx` file, e.g. `NAME,ADDRESS,MOBILE NO`)
+  - `source_label` (optional string)
+  - `assignment_mode` (`round_robin` [default, auto-assigns across active Employees], `single`, `unassigned`)
+  - `assigned_to` (Employee UUID, required if `assignment_mode="single"`)
+  - `employee_ids` (optional list or comma-separated Employee UUIDs for `round_robin`; defaults to all active Employees)
+  - `duplicate_policy` (`skip` [default] or `allow`)
+
+---
+
+### `GET /raw-leads/batches`
+Lists uploaded CSV batches (optional query param: `assignment_status=pending_review|confirmed`).
+- **Access:** `Super Admin`, `Manager`
+
+---
+
+### `GET /raw-leads/batches/{batch_id}/review`
+Returns per-employee assignment counts (`assignment_breakdown`), `unassigned_count`, and paginated `items[]` for review.
+- **Access:** `Super Admin`, `Manager`
+- **Query Params:** `assigned_to`, `unassigned`, `search`, `page`, `limit`
+
+---
+
+### `PATCH /raw-leads/batches/{batch_id}/assignments`
+Modifies lead assignments in a batch using `overrides`, `transfer_from_employee_id`/`transfer_to_employee_id`, or `recalculate_mode` (`round_robin`, `single`, `unassigned`).
+- **Access:** `Super Admin`, `Manager`
+
+**Sample Request Body:**
+```json
+{
+  "overrides": [
+    { "lead_id": "uuid-1", "assigned_to": "emp-uuid-2" },
+    { "lead_id": "uuid-2", "assigned_to": null }
+  ]
+}
+```
+
+---
+
+### `POST /raw-leads/batches/{batch_id}/confirm`
+Confirms batch assignments (empty body, `{}` JSON, or optional final `overrides[]`) and releases leads to Employees.
+- **Access:** `Super Admin`, `Manager`
+
+**Sample Request Body (`application/json`, optional):**
+```json
+{}
+```
+
+---
+
+### `PATCH /raw-leads/assign`
+Bulk assigns or reassigns specific `lead_ids` or leads in a `batch_id`.
+- **Access:** `Super Admin`, `Manager`
+
+**Sample Request Body:**
+```json
+{
+  "lead_ids": ["uuid-1", "uuid-2"],
+  "assignment_mode": "single",
+  "assigned_to": "emp-uuid-1"
+}
+```
+
+---
+
+### `GET /raw-leads`
+Lists raw leads. Employees see **only** leads assigned to them from **confirmed** batches; Managers and Super Admins see all.
+- **Access:** `Super Admin`, `Manager`, `Employee`
+- **Query Params:** `batch_id`, `assigned_to`, `unassigned`, `status`, `assignment_status`, `search`, `page`, `limit`
+
+---
+
+### `GET /raw-leads/{lead_id}`
+Retrieves a single raw lead (`Employee`: own confirmed assigned leads only).
+- **Access:** `Super Admin`, `Manager`, `Employee`
+
+---
+
+### `PATCH /raw-leads/{lead_id}/status`
+Updates calling `status` (`new`, `called`, `interested`, `not_interested`, `no_answer`, `converted`) and `remarks`.
+- **Access:** `Super Admin`, `Manager`, `Employee` (own confirmed assigned leads only)
+
+**Sample Request Body:**
+```json
+{
+  "status": "interested",
+  "remarks": "Spoke with client, requested site visit."
+}
+```
+
+---
+
+### `DELETE /raw-leads/{lead_id}`
+Soft deletes a raw lead.
+- **Access:** `Super Admin` only
+
+---
+
+## 3.9 Website Enquiries (`/enquiries`)
+
+Public lead-capture APIs for **Real Estate Consultation** and **Loan Enquiries** (stored with standard UUIDs), plus Super Admin listing/status APIs.
+
+- **Consultation Admin Email:** Sent to `TO_EMAIL` (fallback `ADMIN_EMAIL`) from `.env` with all submitted form details.
+- **Loan Admin Email:** Sent to `LOAN_ENQUIRY_EMAIL` (fallback `TO_EMAIL` / `ADMIN_EMAIL`) from `.env` with all submitted form details.
+- **Client Notification Email:** Sends a simple confirmation notification to the user's `email` when provided (`clientEmailStatus: "queued"`), or skips when omitted (`"skipped_no_email"`).
+
+---
+
+### `POST /enquiries/consultation`
+- **Access:** Public
+- **Sample Request Body:**
+```json
+{
+  "fullName": "Aarav Mehta",
+  "phone": "+91 9876543210",
+  "service": "Residential Properties",
+  "email": "aarav@example.com",
+  "location": "Baner, Pune",
+  "budget": "₹1.5 Crore - ₹5 Crore",
+  "description": "Looking for a 3 BHK residence near Baner Highway.",
+  "agreePrivacy": true
+}
+```
+- **Response `201 Created`:**
+```json
+{
+  "success": true,
+  "enquiryId": "a1b2c3d4-e5f6-4789-abcd-1234567890ef",
+  "message": "Thank you for your enquiry! Our team will contact you shortly.",
+  "notifications": {
+    "adminEmailStatus": "queued",
+    "clientEmailStatus": "queued"
+  },
+  "createdAt": "2026-12-03T10:15:00Z"
+}
+```
+
+---
+
+### `POST /enquiries/loan`
+- **Access:** Public
+- **Sample Request Body:**
+```json
+{
+  "fullName": "Priya Kulkarni",
+  "mobileNumber": "9876543210",
+  "email": "priya@example.com",
+  "city": "Pune",
+  "loanRequirement": "Home Loan",
+  "loanAmount": "₹50 Lakhs–1 Crore",
+  "employmentType": "Salaried",
+  "agreeConsent": true
+}
+```
+- **Response `201 Created`:**
+```json
+{
+  "success": true,
+  "enquiryId": "f1e2d3c4-b5a6-4789-abcd-0987654321fe",
+  "message": "Thank you for your enquiry! Our team will contact you shortly.",
+  "notifications": {
+    "adminEmailStatus": "queued",
+    "clientEmailStatus": "queued"
+  },
+  "createdAt": "2026-12-03T10:15:00Z"
+}
+```
+
+---
+
+### `GET /enquiries/consultation`
+Lists Real Estate Consultation enquiries.
+- **Access:** `Super Admin` only
+- **Query Params:** `service`, `budget`, `status` (`new` | `contacted` | `in_progress` | `closed`), `search`, `page` (`1`), `limit` (`20`)
+
+---
+
+### `GET /enquiries/consultation/{enquiry_id}`
+Retrieves a single Consultation enquiry by UUID.
+- **Access:** `Super Admin` only
+
+---
+
+### `PATCH /enquiries/consultation/{enquiry_id}/status`
+Updates Consultation enquiry status (`new`, `contacted`, `in_progress`, `closed`).
+- **Access:** `Super Admin` only
+
+---
+
+### `GET /enquiries/loan`
+Lists Loan enquiries.
+- **Access:** `Super Admin` only
+- **Query Params:** `loan_requirement`, `loan_amount`, `employment_type`, `city`, `status` (`new` | `contacted` | `in_progress` | `closed`), `search`, `page` (`1`), `limit` (`20`)
+
+---
+
+### `GET /enquiries/loan/{enquiry_id}`
+Retrieves a single Loan enquiry by UUID.
+- **Access:** `Super Admin` only
+
+---
+
+### `PATCH /enquiries/loan/{enquiry_id}/status`
+Updates Loan enquiry status (`new`, `contacted`, `in_progress`, `closed`).
+- **Access:** `Super Admin` only
+
+---
+
+## 3.10 CRM Domain Tables & Dynamic Custom Tables
+
+Every form submission (`POST /crm/submissions`, `PUT /crm/submissions/{submission_id}`, `DELETE /crm/submissions/{submission_id}`) automatically syncs to either its structured domain table (for the 5 core `form_type` values) or its auto-managed PostgreSQL table `custom_<form_type>` (for any custom `form_type` created via `POST /forms/types` and fields added via `POST /forms/{form_id}/fields`):
+
+| `form_type` | Backing PostgreSQL Table | Dedicated Endpoints |
+| :--- | :--- | :--- |
+| `lead_form` | `leads` | `GET /leads`, `GET /leads/{lead_id}` |
+| `project_form` | `projects` | `GET /projects`, `GET /projects/{project_id}` |
+| `plotting_form` | `plottings` | `GET /plottings`, `GET /plottings/{plotting_id}` |
+| `commercial_project_form` | `commercial_projects` | `GET /commercial-projects`, `GET /commercial-projects/{project_id}` |
+| `loan_form` | `loans` | `GET /loans`, `GET /loans/{loan_id}` |
+| `<custom_type>` | `custom_<custom_type>` (auto-created + auto-altered) | `GET /crm/records/{form_type}`, `GET /crm/records/{form_type}/{record_id}` |
+
+**RBAC Scoping:** `Super Admin` and `Manager` can list and inspect all non-deleted records across every table. `Employee` can view **all** residential projects via `GET /projects` and `GET /projects/{project_id}`; on `/leads`, `/plottings`, `/commercial-projects`, `/loans`, and `/crm/records/{form_type}`, `Employee` can only list and inspect records where `submitted_by` or `assigned_to` matches their user ID (`403 Forbidden` otherwise).
+
+---
+
+### `GET /leads` & `GET /leads/{lead_id}`
+Lists or retrieves converted/submitted lead records stored in the `leads` table.
+- **Access:** `Super Admin`, `Manager`, `Employee`
+- **Query Params (`GET /leads`):** `preferred_location`, `configuration`, `tentative_budget`, `want_loan` (`true`/`false`), `next_call_date` (`YYYY-MM-DD`), `lead_status_id` (`int`), `lead_category_id` (`int`), `search`, `page` (`1`), `limit` (`20`)
+
+---
+
+### `GET /projects` & `GET /projects/{project_id}`
+Lists or retrieves residential project records from `projects`.
+- **Access:** `Super Admin`, `Manager`, `Employee`
+- **Query Params (`GET /projects`):** `preferred_location`, `builder_name`, `fos_name`, `search`, `page` (`1`), `limit` (`20`)
+
+---
+
+### `GET /plottings` & `GET /plottings/{plotting_id}`
+Lists or retrieves plotting project records from `plottings`.
+- **Access:** `Super Admin`, `Manager`, `Employee`
+- **Query Params (`GET /plottings`):** `plotting_type`, `preferred_location`, `investor_deal_available`, `search`, `page` (`1`), `limit` (`20`)
+
+---
+
+### `GET /commercial-projects` & `GET /commercial-projects/{project_id}`
+Lists or retrieves commercial project records from `commercial_projects`.
+- **Access:** `Super Admin`, `Manager`, `Employee`
+- **Query Params (`GET /commercial-projects`):** `commercial_type`, `preferred_location`, `tentative_roi`, `search`, `page` (`1`), `limit` (`20`)
+
+---
+
+### `GET /loans` & `GET /loans/{loan_id}`
+Lists or retrieves loan records from `loans`.
+- **Access:** `Super Admin`, `Manager`, `Employee`
+- **Query Params (`GET /loans`):** `loan_type`, `employment_status`, `next_call_date` (`YYYY-MM-DD`), `search`, `page` (`1`), `limit` (`20`)
+
+---
+
+### `GET /crm/records/{form_type}` & `GET /crm/records/{form_type}/{record_id}`
+Lists or retrieves rows directly from the dynamically created `custom_<form_type>` table for any custom form type created via `POST /forms/types`.
+- **Access:** `Super Admin`, `Manager`, `Employee`
+- **Query Params (`GET /crm/records/{form_type}`):** `page` (`1`), `limit` (`20`)
+- **Note:** Passing one of the 5 core `form_type` keys returns `400 Bad Request` directing clients to `/leads`, `/projects`, `/plottings`, `/commercial-projects`, or `/loans`.

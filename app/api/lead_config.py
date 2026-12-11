@@ -1,5 +1,5 @@
 from typing import List
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -74,6 +74,17 @@ async def update_lead_source(
 
 
 @router.delete(
+    "/lead-sources",
+    include_in_schema=False,
+)
+async def delete_lead_source_missing_id():
+    raise HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail="Lead Source ID is required in the URL path (e.g. DELETE /lead-sources/{id}).",
+    )
+
+
+@router.delete(
     "/lead-sources/{id}",
     response_model=LeadConfigDeleteResponse,
     summary="Delete a lead source (Super Admin only)",
@@ -135,6 +146,17 @@ async def update_lead_category(
 
 
 @router.delete(
+    "/lead-categories",
+    include_in_schema=False,
+)
+async def delete_lead_category_missing_id():
+    raise HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail="Lead Category ID is required in the URL path (e.g. DELETE /lead-categories/{id}).",
+    )
+
+
+@router.delete(
     "/lead-categories/{id}",
     response_model=LeadConfigDeleteResponse,
     summary="Delete a lead category (Super Admin only)",
@@ -193,6 +215,17 @@ async def update_lead_status(
 ):
     """Updates the name, description, or active status of a lead status."""
     return await update_config_item(db, LeadStatus, "Lead Status", id, payload)
+
+
+@router.delete(
+    "/lead-statuses",
+    include_in_schema=False,
+)
+async def delete_lead_status_missing_id():
+    raise HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail="Lead Status ID is required in the URL path (e.g. DELETE /lead-statuses/{id}).",
+    )
 
 
 @router.delete(

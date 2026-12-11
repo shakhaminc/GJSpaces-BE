@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -8,20 +8,37 @@ from app.core.dependencies import get_current_user
 from app.core.security import create_access_token
 from app.models.user import User
 from app.schemas.auth import (
+    ForgotPasswordRequest,
+    ForgotPasswordResponse,
     LoginInitiateResponse,
     LoginRequest,
     ResendOTPRequest,
+    ResetPasswordRequest,
+    ResetPasswordResponse,
+    ResetTokenValidateResponse,
     TokenResponse,
     VerifyOTPRequest,
 )
 from app.schemas.user import UserMeResponse
-from app.services.email_service import dispatch_background_email, send_login_otp_email
+from app.services.email_service import (
+    dispatch_background_email,
+    send_login_otp_email,
+    send_password_reset_email,
+)
 from app.services.otp_service import (
     OTP_EXPIRY_MINUTES,
+    PASSWORD_RESET_EXPIRY_MINUTES,
+    create_password_reset_token,
     generate_and_save_login_otp,
+    reset_password_with_token,
+    validate_password_reset_token,
     verify_login_otp,
 )
-from app.services.user_service import authenticate_user, serialize_user_me
+from app.services.user_service import (
+    authenticate_user_with_reason,
+    find_active_user_by_identifier,
+    serialize_user_me,
+)
 
 router = APIRouter(prefix="/auth", tags=["Authentication & Session"])
 
@@ -32,11 +49,16 @@ async def login(
     db: AsyncSession = Depends(get_db)
 ):
     """Authenticates credentials and sends a 6-digit verification OTP to the user's registered email."""
-    user = await authenticate_user(db, credentials.email, credentials.password)
+    user, reason = await authenticate_user_with_reason(db, credentials.email, credentials.password)
     if not user:
+        detail = (
+            "Email address is not registered. Please register first."
+            if reason == "not_found"
+            else "Incorrect email or password."
+        )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Incorrect email or password.",
+            detail=detail,
             headers={"WWW-Authenticate": "Bearer"},
         )
     if user.status != "active":
@@ -90,16 +112,7 @@ async def resend_otp(
     db: AsyncSession = Depends(get_db)
 ):
     """Regenerates and resends a fresh 6-digit verification code to the registered email."""
-    stmt = (
-        select(User)
-        .where(
-            ((User.email == payload.email) | (User.contact_number == payload.email))
-            & (User.is_deleted == False)
-        )
-        .options(selectinload(User.role))
-    )
-    result = await db.execute(stmt)
-    user = result.scalar_one_or_none()
+    user = await find_active_user_by_identifier(db, payload.email)
 
     if not user:
         raise HTTPException(
@@ -130,6 +143,57 @@ async def resend_otp(
         message=f"A fresh verification OTP has been sent to your registered email ({user.email}).",
         email=user.email,
         otp_sent=True,
+    )
+
+
+@router.post("/forgot-password", response_model=ForgotPasswordResponse)
+async def forgot_password(
+    payload: ForgotPasswordRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    """Generates a single-use password reset token and emails a reset link to the registered user."""
+    user, recipient_name, reset_link = await create_password_reset_token(db, payload.email)
+
+    dispatch_background_email(
+        send_password_reset_email(
+            to_email=user.email,
+            recipient_name=recipient_name,
+            reset_link=reset_link,
+            expire_minutes=PASSWORD_RESET_EXPIRY_MINUTES,
+        )
+    )
+
+    return ForgotPasswordResponse(
+        message=f"Password reset link has been sent to your registered email ({user.email}).",
+        email=user.email,
+        reset_link_sent=True,
+    )
+
+
+@router.get("/reset-password/validate", response_model=ResetTokenValidateResponse)
+async def validate_reset_token_endpoint(
+    token: str = Query(..., min_length=16, description="Password reset token from email link"),
+    db: AsyncSession = Depends(get_db),
+):
+    """Validates whether a password reset token is active, unused, and unexpired."""
+    token_record = await validate_password_reset_token(db, token)
+    return ResetTokenValidateResponse(
+        valid=True,
+        email=token_record.user.email,
+        message="Password reset token is valid.",
+    )
+
+
+@router.post("/reset-password", response_model=ResetPasswordResponse)
+async def reset_password_endpoint(
+    payload: ResetPasswordRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    """Resets the user's password using a valid password reset token."""
+    user = await reset_password_with_token(db, payload.token, payload.new_password)
+    return ResetPasswordResponse(
+        message="Password has been reset successfully. You can now log in with your new password.",
+        email=user.email,
     )
 
 

@@ -14,6 +14,27 @@ from app.schemas.auth import (
     VerifyOTPRequest,
 )
 from app.schemas.common import ErrorEnvelope, ResponseEnvelope
+from app.schemas.crm_entities import (
+    CommercialProjectResponse,
+    DynamicRecordsListResponse,
+    LeadResponse,
+    LoanResponse,
+    PaginatedDomainListResponse,
+    PlottingResponse,
+    ProjectResponse,
+)
+from app.schemas.enquiry import (
+    ConsultationEnquiryCreate,
+    ConsultationEnquiryListResponse,
+    ConsultationEnquiryResponse,
+    EnquiryCreateResponse,
+    EnquiryStatusEnum,
+    EnquiryStatusUpdateRequest,
+    LoanEnquiryCreate,
+    LoanEnquiryListResponse,
+    LoanEnquiryResponse,
+    NotificationStatus,
+)
 from app.schemas.form import (
     FormCreate,
     FormDetailResponse,
@@ -23,6 +44,10 @@ from app.schemas.form import (
     FormFieldResponse,
     FormFieldUpdate,
     FormResponse,
+    FormTypeCreate,
+    FormTypeEnum,
+    FormTypeResponse,
+    FormTypeUpdate,
     FormUpdate,
 )
 from app.schemas.lead_config import (
@@ -30,6 +55,35 @@ from app.schemas.lead_config import (
     LeadConfigItemCreate,
     LeadConfigItemResponse,
     LeadConfigItemUpdate,
+)
+from app.schemas.raw_lead import (
+    AssignmentModeEnum,
+    BatchAssignmentStatusEnum,
+    DuplicatePolicyEnum,
+    EmployeeAssignmentCount,
+    RawLeadAssignmentOverride,
+    RawLeadBatchAssignmentsUpdateRequest,
+    RawLeadBatchConfirmRequest,
+    RawLeadBatchResponse,
+    RawLeadBatchReviewResponse,
+    RawLeadBulkAssignRequest,
+    RawLeadImportResponse,
+    RawLeadListResponse,
+    RawLeadResponse,
+    RawLeadRowIssue,
+    RawLeadStatusEnum,
+    RawLeadStatusUpdateRequest,
+)
+from app.schemas.submission import (
+    DuplicateActionEnum,
+    DuplicateCheckResponse,
+    DuplicateMatchSummary,
+    SubmissionCreateRequest,
+    SubmissionDetailResponse,
+    SubmissionListResponse,
+    SubmissionSummaryResponse,
+    SubmissionUpdateRequest,
+    SubmissionValueResponse,
 )
 from app.schemas.user import (
     RoleNameEnum,
